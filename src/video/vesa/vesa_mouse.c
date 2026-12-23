@@ -16,7 +16,7 @@ static u16 max_x = 639;
 static u16 max_y = 199;
 static u16 mouse_x;
 static u16 mouse_y;
-static u16 drawn_position = 0xffff;
+u16 CALL mouse_drawn = 0xffff;
 static u16 drawn_screen_mask;
 static u16 drawn_cursor_mask;
 static u16 drawn_type;
@@ -204,7 +204,7 @@ void CALL mouse_resume(void) {
   max_x = 639;
   max_y = text_rows * 8 - 1;
   mouse_page = 0;
-  drawn_position = 0xffff;
+  mouse_drawn = 0xffff;
   SetPhysicalLimits();
   InstallMouseCallback();
 }
@@ -372,10 +372,10 @@ u16 CALL mouse_event(struct BiosRegisters FAR* bios_registers) {
 }
 
 u16 CALL mouse_erase(void) {
-  if (drawn_position != 0xffff) {
-    u16 i = (drawn_position >> 8) * 80 + (drawn_position & 255);
+  if (mouse_drawn != 0xffff) {
+    u16 i = (mouse_drawn >> 8) * 80 + (mouse_drawn & 255);
     shadow[i] = ~*PTR(u16, 0xb800, active_page * page_bytes + i * 2);
-    drawn_position = 0xffff;
+    mouse_drawn = 0xffff;
     return 1;
   }
   return 0;
@@ -402,8 +402,8 @@ u16 CALL mouse_covers(u16 pos) {
          pos == ((mouse_y << 8) | mouse_x);
 }
 u16 CALL mouse_prepare(u16 repaint) {
-  if (drawn_position != 0xffff &&
-      (repaint || !mouse_covers(drawn_position) ||
+  if (mouse_drawn != 0xffff &&
+      (repaint || !mouse_covers(mouse_drawn) ||
        drawn_screen_mask != screen_mask || drawn_cursor_mask != cursor_mask ||
        drawn_type != cursor_type || drawn_first != cursor_first ||
        drawn_last != cursor_last)) {
@@ -414,15 +414,13 @@ u16 CALL mouse_prepare(u16 repaint) {
 void CALL mouse_paint(void) {
   /* Only the serialized renderer calls this; callbacks never draw. */
   static struct BiosRegisters bios_registers;
-  static u16 bits[CELL_HEIGHT * 2];
-  static u32 large_bits[GLYPH_ROWS * 2];
   u16 value;
   u16 changed;
   u16 code;
   u16 half = 0;
   u16 i;
   u16 FAR* text;
-  if (!active || drawn_position != 0xffff ||
+  if (!active || mouse_drawn != 0xffff ||
       !mouse_covers((mouse_y << 8) | mouse_x) || mouse_y >= text_rows ||
       mouse_x >= 80) {
     return;
@@ -450,34 +448,24 @@ void CALL mouse_paint(void) {
       half = 1;
     }
   }
-  if (font_extended) {
-    font_get_large(code, large_bits);
-    if (cursor_type) {
-      for (i = 0; i < font_body_height && i < GLYPH_ROWS; ++i) {
-        u16 line = i * logical_height / font_body_height;
-        if (line >= cursor_first && line <= cursor_last) {
-          large_bits[half * GLYPH_ROWS + i] = 0xffffffffUL
-                                                   << (32 - font_width);
-        }
-      }
-    }
-    if (begin_draw()) {
-      raster_large_cell(large_bits + half * GLYPH_ROWS, changed >> 8,
-                        (mouse_y << 8) | mouse_x);
-      end_draw();
-    }
-    drawn_position = (mouse_y << 8) | mouse_x;
+  if (!begin_draw()) {
     return;
   }
-  font_get(code, bits);
+  font_draw_half(code, half, changed >> 8, (mouse_y << 8) | mouse_x);
   if (cursor_type) {
-    for (i = 0; i < GLYPH_HEIGHT; ++i) {
-      u16 line = i * logical_height / GLYPH_HEIGHT;
-      if (line >= cursor_first && line <= cursor_last) {
-        bits[half * CELL_HEIGHT + i] = 0xffc0;
+    /* A hardware-style pointer covers its scanlines with the ink color. */
+    u16 rows = 0;
+    u16 first = 0;
+    for (i = 0; i < font_body_height; ++i) {
+      u16 line = i * logical_height / font_body_height;
+      if (line < cursor_first) {
+        first = i + 1;
+      } else if (line <= cursor_last) {
+        ++rows;
       }
     }
+    raster_band((mouse_y << 8) | mouse_x, first, rows, changed >> 8 & 15);
   }
-  draw_half(bits + half * CELL_HEIGHT, changed >> 8, (mouse_y << 8) | mouse_x);
-  drawn_position = (mouse_y << 8) | mouse_x;
+  end_draw();
+  mouse_drawn = (mouse_y << 8) | mouse_x;
 }

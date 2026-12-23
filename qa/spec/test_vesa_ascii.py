@@ -136,18 +136,6 @@ def test_ascii_directory_anchor_reclassifies_unchanged_branch(vesa_driver, class
     assert 0xc0 in glyphs and 0xc4 in glyphs
 
 
-def test_wide_drawing_state_keeps_full_classifier(vesa_driver, classified_page):
-    machine, text, base, glyphs, writes, _ = make_driver(vesa_driver, classified_page)
-    # Execute the production wide entry's first instruction. Its width
-    # remains owned until draw returns; no guessed private state offset.
-    machine.put('CS', 0x1000)
-    machine.uc.emu_start(0x10000 + machine.symbols['draw_wide'], 0x1ff00, count=1)
-    text[0] = ord('A')
-    machine.uc.mem_write(base, bytes(text))
-    refresh(machine)
-    assert sum(writes) == len(text)
-
-
 def test_vesa_hanzi_toggle_repaints_unchanged_text(vesa_driver, classified_page):
     machine, text, base, glyphs, writes, _ = make_driver(vesa_driver, classified_page)
     for enabled in (False, True):

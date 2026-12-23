@@ -35,13 +35,7 @@ from 1 through 4 that fits. If necessary to fit a larger integer scale, only
 the three spacing rows are removed; the complete 20-row font ink is retained.
 `/F:file` selects an alternative font and cell geometry. Version 2 fonts keep
 every row; only the default HH20 font permits removing its three spacing rows.
-The fixed 800x600 path and native variable fonts share a planar stencil loop.
-VGA set/reset supplies the foreground and background colors to all four planes.
-Fully covered bytes reuse a uniform background latch; partial edges read each
-destination byte to preserve neighboring pixels. Only uniform latches may be
-reused for word stores. The bank-spanning rasterizer maps a bank once per glyph
-span and splits stores exactly at bank boundaries. Enlarged glyphs retain
-their separate 386 word/dword loops.
+All cells share the strip renderer described in `qa/RENDERING.md`.
 Full-width scrolling copies retained pixels and their text shadow; same-bank
 copies use byte-wide VGA latches across all four planes, while cross-bank
 scanlines pass through a 2 KiB buffer. No latch copy uses MOVSW or MOVSD.
@@ -340,31 +334,20 @@ their glyphs; their work-count tests require just two bank calls per operation.
 
 ### Direct-color dispatch
 
-This is the direct-color paint rule. `bank_cell_limit` is 80 dirty text
-cells, one full line. The count is the active B800 page against the shadow,
-with `CS` overrides while `DS` is the text page.
+- The mode has a usable 64 KiB window: all drawing stores prepared scanlines
+  through it (`WinFuncPtr`, else INT 10h `AX=4F05h` through the saved
+  vector) in real mode.
+- Scroll copies use the linear map while `SMSW` shows PE clear and
+  `PhysBasePtr` was recorded, and the window otherwise.
+- `PhysBasePtr` but no usable window: everything uses the linear map. PE set
+  refuses it.
+- PE set at install: `have_lfb` is cleared. If a window exists, install binds
+  sticky B800 and does not call `lfb_load`. Rows above 25 still need the
+  linear alias read, so 43 and 50 fail that install. If no window exists,
+  install fails the direct-color console.
 
-- Fewer than 80 dirty cells, and the mode has a usable 64 KiB window:
-  paint through the window and `WinFuncPtr` (else INT 10h `AX=4F05h`
-  through the saved vector). Stay in real mode. Do not set PE.
-- 80 or more dirty cells, `PhysBasePtr` was recorded, and `SMSW` still
-  shows PE clear: the short-PE linear painter.
-- Scroll (`INT 10h` `AH=06h`) is not a dirty-cell refresh. It uses the
-  linear copy while PE is clear. Under V86 the same copy uses the window.
-- A refresh with no dirty text cells (status or caret only) uses the
-  window when one exists. Zero is below the limit.
-- Window but no `PhysBasePtr`: bank for every refresh.
-- `PhysBasePtr` but no usable window: the linear path only. PE set
-  still refuses it.
-- PE set at install: `have_lfb` is cleared, so the short-PE path is
-  not armed. If a window exists, install binds sticky B800 and does
-  not call `lfb_load`. Rows above 25 still need the linear alias read,
-  so 43 and 50 fail that install. If no window exists, install fails
-  the direct-color console.
-
-When that rule selects the linear painter, the entry is one glyph chunk.
-`qa/lfb-fastpath.md` describes the entry. Samples are in `qa/lfb-bench.md`
-and the console table in `qa/lfb-latency.md`. There is no VCPI client and
+`qa/RENDERING.md` has the painter and its timing; `qa/VESA-MEMORY.md` has the
+memory rules. There is no VCPI client and
 no DPMI client. VESA.COM refuses to install unless an EMS manager is
 present (`EMMXXXX0` and INT 67h `AH=40h`). JEMM386 and JEMMEX count.
 VGA.COM does not check. `/AF` sets the resident accelerator flag and

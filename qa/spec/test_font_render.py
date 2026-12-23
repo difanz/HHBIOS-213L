@@ -5,7 +5,7 @@ import pytest
 
 from qa.spec.planar_memory import PlanarMemory
 from qa.spec.test_font20 import FontMachine, sized_font
-from qa.spec.test_vesa_api import Driver, vesa_driver
+from qa.spec.test_vesa_api import vesa_driver
 
 pytestmark = pytest.mark.unit
 
@@ -30,9 +30,10 @@ def test_cropped_glyph_preserves_blank_rows_and_background(vesa_driver, kind, fi
                 for plane in range(4)]
     memory = PlanarMemory(machine, original)
     for attribute in (0x1e, 0xa5):
-        # A second glyph uses the shared unpack buffer between cache hits.
-        machine.call('font_get_large', 0xd6d0, machine.buffer)
+        # A second glyph uses the shared staging buffer between cache hits.
+        machine.glyph(0xd6d0)
         machine.call('font_draw', 65, attribute, 0, 1)
+        machine.call('raster_flush')
         for plane in range(4):
             expected = bytearray(original[plane])
             for row in range(height):
@@ -63,6 +64,7 @@ def test_cached_font_pixels_and_split_attributes(vesa_driver, width, height, shi
     memory = PlanarMemory(machine, initial)
     for attribute in (0x1e4f, 0xa527):
         machine.call('font_draw', code, attribute, 0, 1)
+        machine.call('raster_flush')
         for plane in range(4):
             expected = bytearray(initial[plane])
             for row in range(height):
@@ -75,43 +77,3 @@ def test_cached_font_pixels_and_split_attributes(vesa_driver, width, height, shi
                         mask if color & (1 << (plane if ink else plane + 4)) else 0)
             assert memory.planes[plane] == expected, (width, height, code, plane)
     assert not machine.word('font_fault')
-
-
-@pytest.mark.parametrize('width,source_bit,pitch', [(8, 0, 2), (12, 0, 3),
-                                                  (12, 12, 3), (17, 17, 5),
-                                                  (23, 23, 6), (24, 24, 6)])
-@pytest.mark.parametrize('shift', [0, 3, 7])
-def test_packed_cell_crosses_window_without_touching_neighbors(vesa_driver, width,
-                                                             source_bit, pitch, shift):
-    def bios(machine):
-        assert machine.get('AX') == 0x4f05
-        memory.bank = machine.get('DX')
-        assert memory.bank in (0, 1)
-        machine.put('AX', 0x004f)
-    machine = Driver(vesa_driver, bios)
-    # First row can straddle FFFFh; remaining rows use the next bank.
-    x, y, height, display_pitch = shift, 257, 23, 255
-    machine.write('screen', struct.pack('<4H', 1920, 1080, display_pitch, 0xa000))
-    for name, value in dict(font_width=width, raster_height=height,
-                            viewport_x=x, viewport_y=y, pixel_scale=1,
-                            display_pitch=display_pitch, bank_step=1).items():
-        machine.write(name, struct.pack('<H', value))
-    machine.write('active', b'\1')
-    original = [bytes((i * 29 + plane * 71) & 255 for i in range(131072))
-                for plane in range(4)]
-    memory = PlanarMemory(machine, original)
-    source = bytes((i * 53 + 17) & 255 for i in range(height * pitch))
-    machine.uc.mem_write(0x1d000, source)
-    machine.uc.mem_write(0x1fe02, struct.pack('<5H', 0xd000, 0xa5, 0, pitch, source_bit))
-    machine.run('raster_packed_cell', limit=1000000)
-    for plane in range(4):
-        expected = bytearray(original[plane])
-        for row in range(height):
-            for column in range(width):
-                bit = source_bit + column
-                ink = source[row * pitch + bit // 8] & (128 >> (bit & 7))
-                mask = 128 >> ((x + column) & 7)
-                offset = (y + row) * display_pitch + (x + column) // 8
-                expected[offset] = (expected[offset] & ~mask) | (
-                    mask if 0xa5 & (1 << (plane if ink else plane + 4)) else 0)
-        assert memory.planes[plane] == expected

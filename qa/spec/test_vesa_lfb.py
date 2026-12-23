@@ -130,7 +130,7 @@ def test_lfb_dirty_refresh_byte_budget(dosbox_binary, linear_guest, tmp_path):
     """Idle stores nothing, and dirty work grows from a few cells to a full frame.
 
     Absolute milliseconds are not asserted: the PIT sample is for the note in
-    qa/lfb-bench.md, while the byte counter is the stable contract.
+    qa/RENDERING.md, while the byte counter is the stable contract.
     """
     for name in ('READ5.COM', 'VESA.COM'):
         shutil.copy2(linear_guest / name, tmp_path)

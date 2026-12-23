@@ -4,44 +4,44 @@
 
 static void WritePortWord(u16 port_address, u16 value);
 #pragma aux WritePortWord = "out dx,ax" parm[dx][ax];
-static void PreparePixelRow(const u32* source, u8* destination, u16 shift);
-#pragma aux PreparePixelRow = \
-    "mov eax,[si]"            \
-    "shr eax,cl"              \
-    "xchg al,ah"              \
-    "ror eax,16"              \
-    "xchg al,ah"              \
-    "mov [di],eax" parm[si][di][cx] modify[ax];
 /* Drawing and scrolling run serially under the resident renderer lock. */
+#define STRIP_BYTES 1296
 static union {
-  struct {
-    u8 ink[MAX_FONT_HEIGHT][16];
-    u8 masks[16];
-    u32 scaled_bits[MAX_FONT_HEIGHT];
-  } glyph;
-  /* 4 * 324 matches the glyph member, so the union does not grow.
-   * A wider planar row repaints on the next refresh. */
-  u8 scroll_row[4][324];
+  u8 strip[STRIP_BYTES];
+  /* A wider planar row repaints on the next refresh. */
+  u8 scroll_row[4][STRIP_BYTES / 4];
 } scratch;
-void CALL raster_words(const u16* bits, u16 offset, u16 rows, u16 shift,
-                       u16 foreground, u16 background);
+/* One expanded direct-color scanline, plus the unused end of its last byte. */
+#define LINE_BYTES 1280
+static u8 line_pixels[LINE_BYTES + 28];
+u8 CALL raster_lut[128];
+u16 CALL raster_lut_key = 0xffff;
+/* Adjacent cells of one color. The start cell and its pixel origin are fixed
+ * when the strip opens, so a later viewport change cannot move it. */
+static u16 strip_cells;
+static u16 strip_limit;
+static u16 strip_position;
+static u16 strip_attribute;
+static u16 strip_stride;
+static u16 strip_x;
+static u16 strip_y;
+static u8 strip_ink;
 void CALL raster_copy(void FAR* destination, const void FAR* source, u16 count);
 void CALL raster_latches(u16 destination, u16 source, u16 count);
-void CALL raster_span(const u8* source, u16 offset, u16 rows, u16 width,
-                      const u8* masks, u16 foreground, u16 background,
-                      u16 repeats, u16 phase);
-void CALL raster_stencil(const u8* source, u16 offset, u16 rows, u16 width,
-                         const u8* masks, u16 attribute, u16 source_pitch);
-void CALL raster_pack(const u8* source, u8* destination, u16 rows,
-                      u16 source_pitch, u16 source_bytes, u16 source_shift,
-                      u16 destination_shift);
+void CALL raster_compose(const u8* source, u16 pitch, u16 source_bit,
+                         u8* destination, u16 stride, u16 destination_bit,
+                         u16 width, u16 rows);
+void CALL raster_store(const u8* source, u16 offset, u16 rows, u16 bytes,
+                       u16 edges, u16 attribute, u16 stride);
+void CALL raster_expand(const u8* source, u8* destination, u16 bytes,
+                        u16 pixel_bytes);
 
 static u8 FAR* MapFramebufferByte(u32 offset) {
   u16 block = (u16)(offset >> 16);
   if (!active || (block != mapped_block && !graphics_bank(block))) {
     return 0;
   }
-  return PTR(u8, screen.segment, (u16)offset);
+  return PTR(u8, framebuffer, (u16)offset);
 }
 
 static void SelectPlane(u16 plane_index) {
@@ -116,6 +116,7 @@ static void StatusLine(u16 x, u16 y, u16 width, u16 color, u16 rows) {
 }
 
 void CALL raster_status_edge(u16 y, u16 color) {
+  raster_flush();
   StatusLine(viewport_x, y, TEXT_COLS * font_width * pixel_scale, color, 1);
 }
 
@@ -132,6 +133,7 @@ void CALL raster_status_panel(u16 column, u16 width, u16 style, u16 inset) {
   if (span < 4 || !rows) {
     return;
   }
+  raster_flush();
   if (inset) {
     StatusLine(left, top, span, light, 1);
     StatusLine(left, top + rows + 2 * inset - 1, span, dark, 1);
@@ -140,297 +142,198 @@ void CALL raster_status_panel(u16 column, u16 width, u16 style, u16 inset) {
   StatusLine(left + span - 2, top + inset, 2, dark, rows);
 }
 
-/* Whole-byte stores can broadcast identical ink/background bits to several
- * planes. Partial edge bytes still read and preserve each plane separately. */
-static u16 SelectGlyphPlanes(u16 plane, u16 attribute, u16 whole_bytes) {
-  u16 mask = 1 << plane;
-  if (whole_bytes) {
-    u16 i;
-    u16 colors = (attribute >> plane) & 0x11;
-    mask = 0;
+/* Lines over part of one cell, for the text mouse pointer. */
+void CALL raster_band(u16 position, u16 first, u16 rows, u16 color) {
+  u16 cell = font_width * pixel_scale;
+  raster_flush();
+  StatusLine(viewport_x + (position & 255) * cell,
+             viewport_y +
+                 ((position >> 8) * raster_height + first) * pixel_scale,
+             cell, color, rows * pixel_scale);
+}
+
+static void BuildPixelTable(void) {
+  u32* pixels = (u32*)raster_lut;
+  u16 FAR* words = PTR(u16, resident_segment, (u16)raster_lut);
+  u32 ink = linear_palette[strip_attribute & 15];
+  u32 paper = linear_palette[strip_attribute >> 4 & 15];
+  u16 i;
+  if (raster_lut_key == strip_attribute) {
+    return;
+  }
+  raster_lut_key = strip_attribute;
+  if (linear_bpp_bytes == 4) {
     for (i = 0; i < 4; ++i) {
-      if (((attribute >> i) & 0x11) == colors) {
-        if (i < plane) {
-          return 0;
-        }
-        mask |= 1 << i;
+      *pixels++ = i & 2 ? ink : paper;
+      *pixels++ = i & 1 ? ink : paper;
+    }
+    return;
+  }
+  for (i = 0; i < 64; ++i) {
+    words[i] = (u16)(i >> 2 & (8 >> (i & 3)) ? ink : paper);
+  }
+}
+
+static void FlushDirect(u16 width) {
+  u16 bytes = width * linear_bpp_bytes;
+  const u8* source = scratch.strip;
+  u16 row;
+  u16 repeat;
+  u16 y = strip_y;
+  BuildPixelTable();
+  for (row = 0; row < raster_height; ++row, source += strip_stride) {
+    if (strip_ink || !row) {
+      raster_expand(source, line_pixels, (width + 7) / 8, linear_bpp_bytes);
+    }
+    for (repeat = 0; repeat < pixel_scale; ++repeat, ++y) {
+      if (!linear_row(strip_x, y, line_pixels, bytes)) {
+        return;
       }
     }
   }
-  WritePortWord(0x3ce, 4 | (plane << 8));
-  WritePortWord(0x3c4, 2 | (mask << 8));
-  return 1;
 }
 
-/* Emit packed rows directly from the font cache or the shifted-row scratch.
- * Split only at window boundaries; a scanline crossing one needs byte
- * stores. */
-static void DrawPackedRows(const u8* source, u16 source_pitch, u16 attribute,
-                           u16 x, u16 y, u16 bytes, const u8* masks) {
-  u32 offset = MultiplyWide(y, display_pitch) + x / 8;
-  u16 remaining = raster_height;
-  while (remaining) {
-    u16 rows;
+static void FlushPlanar(u16 width) {
+  u16 end = (strip_x & 7) + width;
+  u16 bytes = (end + 7) / 8;
+  u16 first = 255 >> (strip_x & 7);
+  u16 last = end & 7 ? (u8)(255 << (8 - (end & 7))) : 255;
+  u32 offset = MultiplyWide(strip_y, display_pitch) + strip_x / 8;
+  u16 lines = raster_height * pixel_scale;
+  u16 line = 0;
+  const u8* source = scratch.strip;
+  if (bytes == 1) {
+    first &= last;
+    last = 255;
+  }
+  while (line < lines) {
+    u16 rows = 1;
+    u16 room = 0U - (u16)offset; /* zero means a complete window */
     if (!MapFramebufferByte(offset)) {
       return;
     }
-    if ((u16)offset > 65535U - (bytes - 1)) {
-      u16 byte_index;
-      for (byte_index = 0; byte_index < bytes; ++byte_index) {
-        u16 plane;
-        u8 FAR* destination = MapFramebufferByte(offset + byte_index);
-        if (!destination) {
-          return;
-        }
-        for (plane = 0; plane < 4; ++plane) {
-          u8 foreground = (attribute & (1 << plane)) ? 255 : 0;
-          u8 background = (attribute & (16 << plane)) ? 255 : 0;
-          u8 value = (source[byte_index] & (foreground ^ background)) ^
-                     background;
-          if (SelectGlyphPlanes(plane, attribute, masks[byte_index] == 255)) {
-            *destination = (*destination & ~masks[byte_index]) |
-                           (value & masks[byte_index]);
-          }
-        }
+    if (room && room < bytes) {
+      /* This scanline continues in the next bank. */
+      raster_store(source, (u16)offset, 1, room, first | 0xff00,
+                   strip_attribute, strip_stride);
+      if (!MapFramebufferByte(offset + room)) {
+        return;
       }
-      rows = 1;
+      if (bytes - room == 1) {
+        raster_store(source + room, 0, 1, 1, last | 0xff00, strip_attribute,
+                     strip_stride);
+      } else {
+        raster_store(source + room, 0, 1, bytes - room, 255 | last << 8,
+                     strip_attribute, strip_stride);
+      }
     } else {
-      rows = (65535U - (bytes - 1) - (u16)offset) / display_pitch + 1;
-      if (rows > remaining) {
-        rows = remaining;
+      if (pixel_scale == 1) {
+        rows = ((u16)(room - 1) - (bytes - 1)) / display_pitch + 1;
+        if (rows > lines - line) {
+          rows = lines - line;
+        }
       }
-      raster_stencil(source, (u16)offset, rows, bytes, masks, attribute,
-                     source_pitch);
+      raster_store(source, (u16)offset, rows, bytes, first | last << 8,
+                   strip_attribute, strip_stride);
     }
-    source += rows * source_pitch;
     offset += MultiplyWide(rows, display_pitch);
-    remaining -= rows;
+    line += rows;
+    if (pixel_scale == 1 || !(line % pixel_scale)) {
+      source += rows * strip_stride;
+    }
   }
-  WritePortWord(0x3c4, 0x0f02);
 }
 
+void CALL raster_flush(void) {
+  u16 width = strip_cells * font_width * pixel_scale;
+  strip_cells = 0;
+  if (!width || !active) {
+    return;
+  }
+  if (linear_color) {
+    FlushDirect(width);
+  } else {
+    FlushPlanar(width);
+  }
+}
+
+/* Enlarged pixels are uncommon enough to place one run at a time. */
+static void ComposeScaled(const u8* source, u16 pitch, u16 source_bit,
+                          u16 bit) {
+  u16 run = 0xffffU << (16 - pixel_scale);
+  u8* out = scratch.strip;
+  u16 x;
+  u16 y;
+  for (y = 0; y < raster_height; ++y) {
+    u16 at = bit;
+    for (x = source_bit; x < source_bit + font_width; ++x) {
+      if (source[x >> 3] & (128 >> (x & 7))) {
+        u16 ink = run >> (at & 7);
+        out[at >> 3] |= ink >> 8;
+        out[(at >> 3) + 1] |= (u8)ink;
+      }
+      at += pixel_scale;
+    }
+    source += pitch;
+    out += strip_stride;
+  }
+}
+
+/* Append one cell. SOURCE holds raster_height packed rows whose first pixel is
+ * SOURCE_BIT; a null SOURCE is a blank cell, whose ink color is irrelevant. */
 void CALL raster_packed_cell(const u8* source, u16 attribute, u16 position,
                              u16 source_pitch, u16 source_bit) {
-  u16 x;
-  u16 y;
-  u16 shift;
-  u16 bytes;
-  u16 i;
-  if (linear_color) {
-    linear_packed(source, attribute, position, source_pitch, source_bit);
-    return;
-  }
-  if ((position & 255) >= TEXT_COLS || (position >> 8) > text_rows) {
-    return;
-  }
-  x = viewport_x + (position & 255) * font_width;
-  y = viewport_y + (position >> 8) * raster_height;
-  shift = x & 7;
-  bytes = (shift + font_width + 7) / 8;
-  for (i = 0; i < bytes; ++i) {
-    scratch.glyph.masks[i] = 255;
-  }
-  scratch.glyph.masks[0] >>= shift;
-  if ((shift + font_width) & 7) {
-    scratch.glyph.masks[bytes - 1] &= 255 << (8 - ((shift + font_width) & 7));
-  }
-  source += source_bit / 8;
-  source_bit &= 7;
-  if (shift || source_bit) {
-    raster_pack(source, scratch.glyph.ink[0], raster_height, source_pitch,
-                (source_bit + font_width + 7) / 8, source_bit, shift);
-    source = scratch.glyph.ink[0];
-    source_pitch = sizeof(scratch.glyph.ink[0]);
-  }
-  DrawPackedRows(source, source_pitch, attribute, x, y, bytes,
-                 scratch.glyph.masks);
-}
-
-static void DrawWordRows(const u16* bits, u16 attribute, u16 x, u16 y) {
-  u32 offset = MultiplyWide(y, display_pitch) + (x >> 3);
-  u16 remaining = raster_height;
-  u16 rows;
-  u16 plane_index;
-  u16 foreground;
-  u16 background;
-  u16 value;
-  u16 byte_index;
-  u16 mask = 0xffc0U >> (x & 7);
-  u8 FAR* destination;
-  while (remaining) {
-    if (!MapFramebufferByte(offset)) {
-      return;
-    }
-    if ((u16)offset == 65535U) {
-      /* Only the word crossing the window needs separate byte mappings. */
-      for (byte_index = 0; byte_index < 2; ++byte_index) {
-        destination = MapFramebufferByte(offset + byte_index);
-        if (!destination) {
-          return;
-        }
-        for (plane_index = 0; plane_index < 4; ++plane_index) {
-          u8 byte_mask = byte_index ? (u8)mask : mask >> 8;
-          SelectPlane(plane_index);
-          foreground = (attribute & (1 << plane_index)) ? 65535U : 0;
-          background = (attribute & (16 << plane_index)) ? 65535U : 0;
-          value =
-              ((bits[0] >> (x & 7)) & (foreground ^ background)) ^ background;
-          if (!byte_index) {
-            value >>= 8;
-          }
-          *destination = (*destination & ~byte_mask) | ((u8)value & byte_mask);
-        }
-      }
-      rows = 1;
-    } else {
-      rows = (65534U - (u16)offset) / display_pitch + 1;
-      if (rows > remaining) {
-        rows = remaining;
-      }
-      for (plane_index = 0; plane_index < 4; ++plane_index) {
-        SelectPlane(plane_index);
-        raster_words(bits, (u16)offset, rows, x & 7,
-                     (attribute & (1 << plane_index)) ? 65535U : 0,
-                     (attribute & (16 << plane_index)) ? 65535U : 0);
-      }
-    }
-    bits += rows;
-    offset += MultiplyWide(rows, display_pitch);
-    remaining -= rows;
-  }
-  WritePortWord(0x3c4, 0x0f02);
-}
-
-void CALL raster_cell(const u16* bits, u16 attribute, u16 position) {
-  u16 x;
-  u16 y;
-  u16 row;
-  if (linear_color) {
-    linear_words(bits, attribute, position);
-    return;
-  }
-  if ((position & 255) >= TEXT_COLS || (position >> 8) > text_rows) {
-    return;
-  }
-  x = viewport_x + (position & 255) * CELL_WIDTH * pixel_scale;
-  y = viewport_y + (position >> 8) * raster_height * pixel_scale;
-  if (pixel_scale == 1 && (x & 7) <= 6) {
-    DrawWordRows(bits, attribute, x, y);
-    return;
-  }
-  for (row = 0; row < raster_height; ++row) {
-    scratch.glyph.scaled_bits[row] = (u32)bits[row] << 16;
-  }
-  raster_large_cell(scratch.glyph.scaled_bits, attribute, position);
-}
-
-void CALL raster_large_cell(const u32* bits, u16 attribute, u16 position) {
-  u16 x;
-  u16 y;
-  u16 row;
-  u16 column;
-  u16 byte_index;
-  u16 shift;
-  u16 width;
-  u16 bytes;
+  u16 cell = font_width * pixel_scale;
   u16 bit;
-  u16 repeat;
-  u16 plane_index;
-  u16 rows;
-  u16 done = 0;
-  u16 foreground;
-  u16 background;
-  u8 value;
-  u8 FAR* destination;
-  u32 offset;
-  if (linear_color) {
-    linear_large(bits, attribute, position);
-    return;
-  }
   if ((position & 255) >= TEXT_COLS || (position >> 8) > text_rows) {
     return;
   }
-  x = viewport_x + (position & 255) * font_width * pixel_scale;
-  y = viewport_y + (position >> 8) * raster_height * pixel_scale;
-  shift = x & 7;
-  width = font_width * pixel_scale;
-  bytes = (shift + width + 7) / 8;
-  for (byte_index = 0; byte_index < bytes; ++byte_index) {
-    scratch.glyph.masks[byte_index] = 255;
+  attribute &= 255;
+  if (strip_cells) {
+    u16 change = attribute ^ strip_attribute;
+    if (!source) {
+      change &= 0xf0;
+    } else if (!strip_ink && !(change & 0xf0)) {
+      strip_attribute = attribute;
+      change = 0;
+    }
+    if (change || strip_cells == strip_limit ||
+        position != strip_position + strip_cells) {
+      raster_flush();
+    }
   }
-  scratch.glyph.masks[0] >>= shift;
-  if ((shift + width) & 7) {
-    scratch.glyph.masks[bytes - 1] &= 255 << (8 - ((shift + width) & 7));
+  if (!strip_cells) {
+    strip_position = position;
+    strip_attribute = attribute;
+    strip_ink = 0;
+    strip_x = viewport_x + (position & 255) * cell;
+    strip_y = viewport_y + (position >> 8) * raster_height * pixel_scale;
+    strip_stride = STRIP_BYTES / raster_height & ~3U;
+    strip_limit = strip_stride * 8;
+    if (linear_color) {
+      bit = LINE_BYTES / linear_bpp_bytes;
+      if (strip_limit > bit) {
+        strip_limit = bit;
+      }
+    } else {
+      strip_limit -= strip_x & 7;
+    }
+    strip_limit /= cell;
+    fill_cells(PTR(u16, resident_segment, (u16)scratch.strip), 0,
+               strip_stride * raster_height / 2);
   }
-  for (row = 0; row < raster_height; ++row) {
+  if (source) {
+    strip_ink = 1;
+    bit = strip_cells * cell + (linear_color ? 0 : strip_x & 7);
     if (pixel_scale == 1) {
-      PreparePixelRow(bits + row, scratch.glyph.ink[row], shift);
+      raster_compose(source + source_bit / 8, source_pitch, source_bit & 7,
+                     scratch.strip + bit / 8, strip_stride, bit & 7, cell,
+                     raster_height);
     } else {
-      for (byte_index = 0; byte_index < bytes; ++byte_index) {
-        scratch.glyph.ink[row][byte_index] = 0;
-      }
-      bit = shift;
-      for (column = 0; column < font_width; ++column) {
-        for (repeat = 0; repeat < pixel_scale; ++repeat, ++bit) {
-          if (bits[row] & (0x80000000UL >> column)) {
-            scratch.glyph.ink[row][bit / 8] |= 128 >> (bit & 7);
-          }
-        }
-      }
+      ComposeScaled(source, source_pitch, source_bit, bit);
     }
   }
-  if (pixel_scale == 1) {
-    DrawPackedRows(scratch.glyph.ink[0], sizeof(scratch.glyph.ink[0]),
-                   attribute, x, y, bytes, scratch.glyph.masks);
-    return;
-  }
-  offset = MultiplyWide(y, display_pitch) + x / 8;
-  while (done < raster_height * pixel_scale) {
-    if (!MapFramebufferByte(offset)) {
-      return;
-    }
-    if ((u16)offset > 65535U - (bytes - 1)) {
-      for (byte_index = 0; byte_index < bytes; ++byte_index) {
-        destination = MapFramebufferByte(offset + byte_index);
-        if (!destination) {
-          return;
-        }
-        for (plane_index = 0; plane_index < 4; ++plane_index) {
-          if (!SelectGlyphPlanes(plane_index, attribute,
-                                 scratch.glyph.masks[byte_index] == 255)) {
-            continue;
-          }
-          foreground = (attribute & (1 << plane_index)) ? 255 : 0;
-          background = (attribute & (16 << plane_index)) ? 255 : 0;
-          value = (scratch.glyph.ink[done / pixel_scale][byte_index] &
-                   (foreground ^ background)) ^
-                  background;
-          *destination = (*destination & ~scratch.glyph.masks[byte_index]) |
-                         (value & scratch.glyph.masks[byte_index]);
-        }
-      }
-      rows = 1;
-    } else {
-      rows = (65535U - (bytes - 1) - (u16)offset) / display_pitch + 1;
-      if (rows > raster_height * pixel_scale - done) {
-        rows = raster_height * pixel_scale - done;
-      }
-      for (plane_index = 0; plane_index < 4; ++plane_index) {
-        if (!SelectGlyphPlanes(plane_index, attribute,
-                               !(shift | (width & 7)))) {
-          continue;
-        }
-        raster_span(scratch.glyph.ink[done / pixel_scale], (u16)offset, rows,
-                    bytes, scratch.glyph.masks,
-                    (attribute & (1 << plane_index)) ? 65535U : 0,
-                    (attribute & (16 << plane_index)) ? 65535U : 0, pixel_scale,
-                    done % pixel_scale);
-      }
-    }
-    offset += MultiplyWide(rows, display_pitch);
-    done += rows;
-  }
-  WritePortWord(0x3c4, 0x0f02);
+  ++strip_cells;
 }
 
 static u16 TransferRow(u32 offset, u16 width, u16 writing, u16 shift) {
@@ -478,7 +381,7 @@ static u16 TransferRow(u32 offset, u16 width, u16 writing, u16 shift) {
 }
 
 static void CopyScrollEdges(u16 destination, u16 source, u16 width, u16 shift) {
-  u8 FAR* window = PTR(u8, screen.segment, 0);
+  u8 FAR* window = PTR(u8, framebuffer, 0);
   u8 first_mask = 255 >> shift;
   u8 last_mask = 255 << (8 - shift);
   u16 plane;
@@ -526,7 +429,15 @@ u16 CALL raster_scroll(u16 first, u16 last, u16 count, u16 down) {
       if (!MapFramebufferByte(source)) {
         break;
       }
-      if (shift) {
+      if (!down && !shift && width == display_pitch) {
+        /* Rows without a margin are one run up to the end of the bank. */
+        u16 rows = (65535U - (width - 1) - (u16)source) / width + 1;
+        if (rows > lines - row) {
+          rows = lines - row;
+        }
+        raster_latches((u16)destination, (u16)source, rows * width);
+        row += rows - 1;
+      } else if (shift) {
         CopyScrollEdges((u16)destination, (u16)source, width, shift);
         raster_latches((u16)destination + 1, (u16)source + 1, width - 2);
       } else {

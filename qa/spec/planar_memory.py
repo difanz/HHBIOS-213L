@@ -42,7 +42,14 @@ class PlanarMemory:
             uc.mem_write(address, bytes(self.planes[self.gc[4]][offset:offset + size]))
             return
         mode = self.gc[5] & 3
-        assert mode in (0, 3)
+        assert mode in (0, 1, 3)
+        if mode == 1:
+            # Latch copy: every byte of a wide store repeats the last read.
+            for column in range(size):
+                for plane in range(4):
+                    if self.mask & (1 << plane):
+                        self.planes[plane][offset + column] = self.latches[plane]
+            return
         # A word/dword store repeats the same latch value for every byte.
         # This preserves a uniform background, but not distinct neighbors.
         for column, data in enumerate(value.to_bytes(size, 'little')):

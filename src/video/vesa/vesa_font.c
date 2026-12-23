@@ -55,22 +55,14 @@ static u16 map_page = 0xffff;
 /* The first 128 bytes cache record IDs. Variable-sized glyphs use the rest.
  * 2096 leaves 1968 bytes after the map: 28 HH20 records (1960) and 8 spare. */
 static u8 cache[2096];
-/* One object: a 24x64 record is 384 bytes and is staged at large_glyph,
- * continuing into doubled_glyph. DrawLargeHalf uses the second half only
- * after that record has been copied into the cache. */
-static struct {
-  u32 wide[GLYPH_ROWS * 2];
-  u32 half[GLYPH_ROWS * 2];
-} glyph_buf;
-#define large_glyph glyph_buf.wide
-#define doubled_glyph glyph_buf.half
-typedef char glyph_stage_holds_24x64[(sizeof(glyph_buf) >= 384) ? 1 : -1];
+/* A record is staged here before it enters the cache, and a scaled or doubled
+ * cell before it enters a strip: at most 64 rows of six bytes. */
+static u8 large_glyph[MAX_FONT_HEIGHT * 6];
+/* Cropped western records, expanded to one cell. */
+static u8 expanded_glyph[MAX_FONT_HEIGHT * 3];
 extern u8 CALL text_transfer[8192];
 void CALL font_service(u16 kind, struct BiosRegisters* bios_registers);
 u16 CALL font_snapshot(void);
-void CALL font_unpack(const u8* source, u32* out, u16 width, u16 height,
-                      u16 stride);
-void CALL font_unpack_half(const u8* source, u32* out, u16 width, u16 height);
 
 #pragma pack(push, 1)
 struct XmsMoveRequest {
@@ -221,7 +213,7 @@ static u16 CompactGlyph(u8* pixels, u16* format) {
 }
 
 static void CacheGlyph(u16 index, u16 slot, u16 size) {
-  u8* pixels = (u8*)large_glyph;
+  u8* pixels = large_glyph;
   u16 length = size;
   u16 compact = 0;
   u16 i;
@@ -256,7 +248,7 @@ static u8* LoadGlyph(u16 code) {
   u16 i;
   u16 record_index;
   u16 bucket;
-  u8* glyph_data = (u8*)large_glyph;
+  u8* glyph_data = large_glyph;
   if (code < 256) {
     slot = (font_custom[code] & 1) ? code | 0x8000 : code;
   } else {
@@ -329,7 +321,7 @@ static u8* LoadGlyph(u16 code) {
   glyph_data = cache + FONT_MAP_CACHE * 2 + cache_offsets[i];
   if (cache_lengths[i] & kCroppedGlyph) {
     u16 half = (font_width + 7) / 8;
-    u8* expanded = (u8*)doubled_glyph;
+    u8* expanded = expanded_glyph;
     ClearBytes(expanded, half * font_height);
     CopyBytes(expanded + glyph_data[0] * half, glyph_data + 2,
               glyph_data[1] * half);
@@ -338,121 +330,97 @@ static u8* LoadGlyph(u16 code) {
   return glyph_data;
 }
 
-void CALL font_get(u16 code, u16* out) {
+/* Stretch an 8x16 application bitmap over HEIGHT rows of one cell. */
+static u8* ScaleBitmap(const u8* source, u16 height) {
+  u8* out = large_glyph;
   u16 x;
   u16 y;
-  u16 bits;
-  u8* glyph_data = LoadGlyph(code);
-  ClearBytes(out, CELL_HEIGHT * 4);
-  if (!glyph_data) {
-    return;
-  }
-  if (code < 256 && (font_custom[code] & 1)) {
-    /* Downloaded UI glyphs fill the complete cell, including its edges. */
-    for (y = 0; y < CELL_HEIGHT; ++y) {
-      bits = 0;
-      for (x = 0; x < CELL_WIDTH; ++x) {
-        bits = (bits << 1) |
-               ((glyph_data[y * 16 / CELL_HEIGHT] >> (7 - x * 8 / CELL_WIDTH)) &
-                1);
-      }
-      out[y] = bits << 6;
-    }
-    return;
-  }
-  for (y = 0; y < CELL_HEIGHT; ++y, glyph_data += 3) {
-    out[y] = (((u16)glyph_data[0] << 8) | glyph_data[1]) & 0xffc0;
-    out[y + CELL_HEIGHT] =
-        ((u16)glyph_data[1] << 10) | ((u16)glyph_data[2] << 2);
-  }
-}
-
-static void ScaleBitmap(const u8* source, u32* out) {
-  u16 x;
-  u16 y;
-  for (y = 0; y < font_height; ++y) {
-    u32 bits = 0;
+  ClearBytes(out, font_height * 3);
+  for (y = 0; y < height; ++y, out += 3) {
+    u8 bits = source[y * 16 / height];
     for (x = 0; x < font_width; ++x) {
-      bits = (bits << 1) |
-             ((source[y * 16 / font_height] >> (7 - x * 8 / font_width)) & 1);
-    }
-    out[y] = bits << (32 - font_width);
-  }
-}
-
-void CALL font_get_large(u16 code, u32* out) {
-  u16 stride = (font_width * 2 + 7) / 8;
-  u8* pixels = LoadGlyph(code);
-  if (!pixels) {
-    ClearBytes(out, MAX_FONT_HEIGHT * 8);
-    return;
-  }
-  if (code < 256 && (font_custom[code] & 1)) {
-    ClearBytes(out, MAX_FONT_HEIGHT * 8);
-    ScaleBitmap(pixels, out);
-    return;
-  }
-  if (loaded_compact) {
-    font_unpack_half(pixels, out, font_width, font_height);
-  } else {
-    font_unpack(pixels, out, font_width, font_height, stride);
-  }
-}
-
-static void DrawLargeHalf(const u32* bits, u16 attribute, u16 position,
-                          u16 wide) {
-  u16 x;
-  u16 y;
-  if (!wide) {
-    raster_large_cell(bits, attribute, position);
-    return;
-  }
-  ClearBytes(doubled_glyph, sizeof(doubled_glyph));
-  for (y = 0; y < font_height && y < GLYPH_ROWS; ++y) {
-    for (x = 0; x < font_width * 2; ++x) {
-      if (bits[y] & (0x80000000UL >> (x / 2))) {
-        doubled_glyph[y + (x >= font_width ? GLYPH_ROWS : 0)] |=
-            0x80000000UL >> (x % font_width);
+      if (bits & (128 >> (x * 8 / font_width))) {
+        out[x >> 3] |= 128 >> (x & 7);
       }
     }
   }
-  raster_large_cell(doubled_glyph, attribute, position);
-  if ((position & 255) < TEXT_COLS - 1) {
-    raster_large_cell(doubled_glyph + GLYPH_ROWS, attribute, position + 1);
-  }
+  return large_glyph;
 }
 
-void CALL font_draw(u16 code, u16 attribute, u16 position, u16 wide) {
-  /* Scale belongs to the linear painter. Planar scale still unpacks. */
-  if (wide == 1 && (pixel_scale == 1 || linear_color) &&
-      (code >= 256 || !(font_custom[code] & 1))) {
-    u8* pixels = LoadGlyph(code);
-    u16 stride = ((loaded_compact ? font_width : font_width * 2) + 7) / 8;
-    if (!pixels) {
-      stride = (font_width * 2 + 7) / 8;
-      ClearBytes(large_glyph, stride * raster_height);
-      pixels = (u8*)large_glyph;
+/* Packed rows of a character. Null means blank. */
+static const u8* GlyphRows(u16 code, u16* stride) {
+  u8* pixels;
+  if (code < 256 && (font_custom[code] & 1)) {
+    pixels = LoadGlyph(code);
+    *stride = 3;
+    /* Downloaded UI glyphs fill the complete cell, including its edges. */
+    return pixels ? ScaleBitmap(pixels, font_height) : 0;
+  }
+  if (code == 32) {
+    return 0;
+  }
+  pixels = LoadGlyph(code);
+  *stride = ((loaded_compact ? font_width : font_width * 2) + 7) / 8;
+  return pixels;
+}
+
+/* Double one cell horizontally into six-byte rows. */
+static const u8* DoubleCell(const u8* source, u16 stride, u16 bit) {
+  u8* out = large_glyph;
+  u16 y;
+  u16 x;
+  for (y = 0; y < font_height; ++y, source += stride, out += 6) {
+    u8 row[6];
+    ClearBytes(row, sizeof(row));
+    for (x = 0; x < font_width; ++x) {
+      if (source[(bit + x) >> 3] & (128 >> ((bit + x) & 7))) {
+        row[x >> 2] |= 192 >> (x * 2 & 7);
+      }
     }
+    CopyBytes(out, row, sizeof(row));
+  }
+  return large_glyph;
+}
+
+/* WIDE is 1, or 2 for horizontally doubled text. */
+void CALL font_draw(u16 code, u16 attribute, u16 position, u16 wide) {
+  u16 halves = code < 256 ? 1 : 2;
+  u16 half;
+  u16 stride;
+  const u8* pixels;
+  if (wide == 1) {
+    pixels = GlyphRows(code, &stride);
     raster_packed_cell(pixels, code < 256 ? attribute : attribute >> 8,
                        position, stride, 0);
-    if (code >= 256 && (position & 255) < TEXT_COLS - 1) {
-      raster_packed_cell(pixels, attribute & 255, position + 1, stride,
-                         font_width);
+    if (halves == 2) {
+      raster_packed_cell(pixels, attribute, position + 1, stride, font_width);
     }
     return;
   }
-  font_get_large(code, large_glyph);
-  DrawLargeHalf(large_glyph, code < 256 ? attribute : attribute >> 8, position,
-                wide == 2);
-  if (code >= 256 && (position & 255) + wide < TEXT_COLS) {
-    DrawLargeHalf(large_glyph + GLYPH_ROWS, attribute & 255,
-                  position + wide, wide == 2);
+  for (half = 0; half < halves; ++half, position += 2) {
+    u16 color = halves == 2 && !half ? attribute >> 8 : attribute;
+    /* The double shares the staging buffer: fetch the glyph again. */
+    pixels = GlyphRows(code, &stride);
+    if (pixels) {
+      pixels = DoubleCell(pixels, stride, half ? font_width : 0);
+    }
+    raster_packed_cell(pixels, color, position, 6, 0);
+    raster_packed_cell(pixels, color, position + 1, 6, font_width);
   }
 }
 
+/* One cell of a character, for the text mouse pointer. */
+void CALL font_draw_half(u16 code, u16 half, u16 attribute, u16 position) {
+  u16 stride;
+  const u8* pixels = GlyphRows(code, &stride);
+  raster_packed_cell(pixels, attribute, position, stride,
+                     half ? font_width : 0);
+}
+
+/* HHBIOS's public 8x16 status-row bitmaps. */
 void CALL font_bitmap_draw(const u8* source, u16 attribute, u16 position) {
-  ScaleBitmap(source, large_glyph);
-  raster_large_cell(large_glyph, attribute, position);
+  raster_packed_cell(ScaleBitmap(source, font_body_height), attribute,
+                     position, 3, 0);
 }
 
 /* Reuse the bank-switch scratch buffer to compare downloaded VGA font RAM
@@ -529,23 +497,6 @@ void CALL font_sync(void) {
     }
   }
   custom_active = 1;
-}
-
-/* HHBIOS's public 8x16 bitmap interface retains its original input format. */
-void CALL font_bitmap(u8* source, u16* out) {
-  u16 x;
-  u16 y;
-  u16 bits;
-  for (y = 0; y < 20; ++y) {
-    bits = 0;
-    for (x = 0; x < 10; ++x) {
-      bits = (bits << 1) | ((source[y * 16 / 20] >> (7 - x * 8 / 10)) & 1);
-    }
-    out[y] = bits << 6;
-  }
-  for (; y < CELL_HEIGHT; ++y) {
-    out[y] = 0;
-  }
 }
 
 /* Preserve the entire B800 aperture across a physical mode/bank probe. The

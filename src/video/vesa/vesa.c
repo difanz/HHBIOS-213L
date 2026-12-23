@@ -243,7 +243,6 @@ static u16 scan_lines = 400;
 static u16 vbe_version;
 static struct VbeSurface preferred;
 u32 CALL plane_bytes = 60000UL;
-u8 CALL large_surface;
 u8 CALL linear_color;
 u8 CALL mode_selected;
 u8 CALL banked_text_allowed;
@@ -288,6 +287,17 @@ static u8 prompt_panel_width[8];
 static u8 prompt_panel_style[8];
 static u8 prompt_panel_dirty;
 u8 CALL prompt_notify;
+/* BIOS text output stores to B800 and paints at most once per timer tick, as
+ * a text adapter would show it. The first call after a quiet tick paints at
+ * once, so typed characters are not delayed. */
+static u8 paint_pending;
+static u8 paint_tick;  /* low byte of 0040:006C when the last paint ended */
+static u8 paint_ticks; /* ticks that paint took */
+/* Full-width scrolls not yet applied to the pixels and their shadow. */
+static u8 scroll_first;
+static u8 scroll_last;
+static u8 scroll_rows;
+static u8 scroll_down;
 static void DrawStatusBar(void);
 
 static void ClearBytes(void* buffer, u16 byte_count) {
@@ -348,11 +358,7 @@ static void HideCursor(void) {
   if (active && cursor_visible) {
     u16 lines = (cursor_shape & 31) - (cursor_shape >> 8 & 31) + 1;
     lines = (lines * 16 + logical_height - 1) / logical_height;
-    if (large_surface) {
-      raster_cursor(cursor_position, lines);
-    } else {
-      cursor_xor(cursor_position, lines);
-    }
+    raster_cursor(cursor_position, lines);
   }
   cursor_visible = 0;
 }
@@ -365,17 +371,14 @@ static void ShowCursor(void) {
       IsTextPosition(cursor_position) && !mouse_covers(cursor_position)) {
     u16 lines = (cursor_shape & 31) - (cursor_shape >> 8 & 31) + 1;
     lines = (lines * 16 + logical_height - 1) / logical_height;
-    if (large_surface) {
-      raster_cursor(cursor_position, lines);
-    } else {
-      cursor_xor(cursor_position, lines);
-    }
+    raster_cursor(cursor_position, lines);
     cursor_visible = active;
   }
 }
 static void MoveCursor(u16 page, u16 position) {
   WriteBdaWord(0x50 + (page & 7) * 2, position);
-  if (page != active_page || (cursor_visible && cursor_position == position)) {
+  /* The pending paint places the cursor. */
+  if (paint_pending || page != active_page || (cursor_visible && cursor_position == position)) {
     return;
   }
   if (!cursor_visible &&
@@ -391,11 +394,43 @@ static void MoveCursor(u16 page, u16 position) {
     end_draw();
   }
 }
+/* Move pixels and shadow together. Every shadow cell still describes the
+ * pixels at its position, so vacated rows need no special mark: the ordinary
+ * comparison with B800 repaints them. */
+static void ApplyScroll(void) {
+  u16 count = scroll_rows;
+  u16 height = scroll_last - scroll_first + 1;
+  u16 mouse = mouse_drawn;
+  if (!count) {
+    return;
+  }
+  scroll_rows = 0;
+  if (count >= height) {
+    return;
+  }
+  HideCursor();
+  if (!raster_scroll(scroll_first, scroll_last, count, scroll_down) ||
+      mouse == 0xffff) {
+    return;
+  }
+  /* The pointer image moved with its row. */
+  height = mouse >> 8;
+  if (scroll_down ? height >= scroll_first && height + count <= scroll_last
+                  : height >= scroll_first + count && height <= scroll_last) {
+    mouse = TextCellIndex(mouse);
+    mouse = scroll_down ? mouse + count * TEXT_COLS : mouse - count * TEXT_COLS;
+    shadow[mouse] = ~TextPage(active_page)[mouse];
+  }
+}
 static void RefreshConsole(u16 show_cursor) {
   u16 changed;
+  u8 started;
   if (!active || !text_ready()) {
     return;
   }
+  started = ReadBdaByte(0x6c);
+  paint_pending = 0;
+  ApplyScroll();
   mouse_poll();
   changed = text_changed();
   /* Mouse erasure reads the text aperture. Finish those reads before a
@@ -406,11 +441,6 @@ static void RefreshConsole(u16 show_cursor) {
   if (changed && !begin_draw()) {
     return;
   }
-  /* Sparse dirt stays on the bank window. A line or more uses the linear
-   * painter while PE is clear. Scroll clears the choice on its own entry. */
-  if (linear_color && (changed || prompt_dirty || show_cursor)) {
-    choose_bank_paint();
-  }
   if (cursor_visible &&
       (changed || !show_cursor || !cursor_on || (cursor_shape & 0x2000) ||
        cursor_position != CursorPosition(active_page) ||
@@ -420,11 +450,6 @@ static void RefreshConsole(u16 show_cursor) {
   if (changed) {
     /* Mouse erasure can dirty the text row beneath a retained caret. */
     HideCursor();
-    /* Spaces share a background. Fill each dirty run once, then let the
-     * glyph path repaint only the cells that still differ. */
-    if (linear_color) {
-      linear_paint_spaces();
-    }
     refresh_dirty();
   }
   if (prompt_dirty) {
@@ -437,10 +462,22 @@ static void RefreshConsole(u16 show_cursor) {
     end_draw();
   }
   mouse_paint();
-  bank_paint = 0;
+  paint_tick = ReadBdaByte(0x6c);
+  paint_ticks = paint_tick - started;
 }
 static void RepaintConsole(void) {
   RefreshConsole(1);
+}
+/* After a paint, leave the foreground at least as many ticks as it used. */
+static u8 PaintHeld(void) {
+  return (u8)(ReadBdaByte(0x6c) - paint_tick) <= paint_ticks;
+}
+static void RequestRepaint(void) {
+  if (PaintHeld()) {
+    paint_pending = 1;
+  } else {
+    RepaintConsole();
+  }
 }
 static u8 SuspendConsole(void) {
   u8 previous;
@@ -522,6 +559,7 @@ static int ActivateConsole(u16 preserve) {
   WriteBdaWord(0x60, cursor_shape);
   active = 1;
   cursor_visible = 0;
+  paint_pending = scroll_rows = 0;
   prompt_dirty = 1;
   /* CKBD must enter through INT 10h after we release the resident stack. */
   if (!prompt_open && keyboard_segment &&
@@ -547,6 +585,12 @@ void CALL install_paint(void) {
   }
 }
 
+/* The original 800x600 layout starts at scanline zero; others are centered. */
+static int IsClassicSurface(u16 rows) {
+  return !font_extended && rows == 25 && screen.width == 800 &&
+         screen.height == 600 && screen.pitch == 100;
+}
+
 static void SetTextGeometry(u16 rows, u16 height) {
   font_choose(screen.width, screen.height, rows, 1);
   text_rows = rows;
@@ -555,14 +599,12 @@ static void SetTextGeometry(u16 rows, u16 height) {
   logical_height = height;
   page_bytes = rows > 25 ? 8192 : 4096;
   page_count = banked_text ? 32768U / page_bytes : 1;
-  large_surface = (u8)(font_extended || rows != 25 || screen.width != 800 ||
-                       screen.height != 600 || screen.pitch != 100);
   plane_bytes = MultiplyWide(screen.pitch, screen.height);
   viewport_x = (screen.width - TEXT_COLS * font_width * pixel_scale) / 2;
   viewport_y =
-      large_surface
-          ? (screen.height - raster_height * (rows + 1) * pixel_scale) / 2
-          : 0;
+      IsClassicSurface(rows)
+          ? 0
+          : (screen.height - raster_height * (rows + 1) * pixel_scale) / 2;
   bank_step = screen.granularity_kb && !(64 % screen.granularity_kb)
                   ? (u16)(64 / screen.granularity_kb)
                   : 1;
@@ -892,7 +934,8 @@ u16 CALL initialize(void) {
   if (requested_rows > 25) {
     cursor_shape = 0x0607;
   }
-  if (large_surface && !banked_text_allowed && !linear_color) {
+  if (!IsClassicSurface(requested_rows) && !banked_text_allowed &&
+      !linear_color) {
     return 1;
   }
   /* Put all eight logical text pages in spare VRAM where available. This
@@ -960,7 +1003,6 @@ static void ScrollText(u16 page_number, u8 down, u16 count, u16 attribute,
   u16 right = bottom & 255;
   u16 first = top >> 8;
   u16 last = bottom >> 8;
-  u16 copied = 0;
   u16 FAR* text = TextPage(page_number);
   if (left >= 80 || first >= text_rows || left > right || first > last) {
     return;
@@ -974,20 +1016,20 @@ static void ScrollText(u16 page_number, u8 down, u16 count, u16 attribute,
   if (!count || count > last - first + 1) {
     count = last - first + 1;
   }
-  /* Full-width scrolls move pixels, keeping the shadow paired with them;
-   * pending direct B800 writes are still detected by the next refresh. */
-  if (active && page_number == active_page && !left && right == 79 &&
-      count <= last - first) {
-    HideCursor();
-    if (mouse_erase()) {
-      refresh();
+  /* Full-width scrolls move pixels when they are next painted. A different
+   * region or direction first settles the one already recorded. */
+  if (active && page_number == active_page && !left &&
+      right == TEXT_COLS - 1) {
+    if (scroll_rows && (scroll_first != first || scroll_last != last ||
+                        scroll_down != down)) {
+      ApplyScroll();
     }
-    if (large_surface) {
-      copied = raster_scroll(first, last, count, down);
-    } else {
-      scroll_pixels(first, last, count, down);
-      copied = active;
-    }
+    scroll_down = down;
+    scroll_first = (u8)first;
+    scroll_last = (u8)last;
+    scroll_rows = scroll_rows + count > last - first
+                      ? (u8)(last - first + 1)
+                      : (u8)(scroll_rows + count);
   }
   if (!left && right == TEXT_COLS - 1) {
     u16 source = (first + (down ? 0 : count)) * TEXT_COLS;
@@ -997,10 +1039,6 @@ static void ScrollText(u16 page_number, u8 down, u16 count, u16 attribute,
     move_cells(text, destination, source,
                 (last - first + 1 - count) * TEXT_COLS);
     fill_cells(text + cleared, value, count * TEXT_COLS);
-    if (copied) {
-      fill_cells(PTR(u16, resident_segment, (u16)(shadow + cleared)),
-                  ~value, count * TEXT_COLS);
-    }
     return;
   }
   for (y = 0; y <= last - first; ++y) {
@@ -1224,7 +1262,6 @@ static void DrawStatusBar(void) {
   u16 i;
   u16 drawing = 0;
   u16 origin = viewport_y;
-  u8 previous_large = large_surface;
   u16 bottom = origin + (text_rows + 1) * raster_height * pixel_scale;
   /* Use spare scanlines, never crop a glyph or steal an application row. */
   u16 inset = StatusInset();
@@ -1265,15 +1302,11 @@ static void DrawStatusBar(void) {
         }
         drawing = 1;
         viewport_y += inset;
-        if (inset) {
-          large_surface = 1;
-        }
       }
       if (kind == kStatusBitmap) {
-        bitmap(resident_segment, (u16)prompt_bits[i], attribute,
-               (text_rows << 8) + i, 1);
+        font_bitmap_draw(prompt_bits[i], attribute, (text_rows << 8) + i);
       } else {
-        draw(character, attribute, (text_rows << 8) + i);
+        font_draw(character, attribute, (text_rows << 8) + i, 1);
       }
       prompt_shown[i] = cell;
       prompt_kind[i] = (u8)kind;
@@ -1292,8 +1325,7 @@ static void DrawStatusBar(void) {
   }
   if (drawing) {
     viewport_y = origin;
-    large_surface = previous_large;
-    if (inset && (prompt_dirty || prompt_frame_open != prompt_open)) {
+      if (inset && (prompt_dirty || prompt_frame_open != prompt_open)) {
       raster_status_edge(origin + text_rows * raster_height * pixel_scale,
                          prompt_open ? 15 : 0);
       raster_status_edge(bottom + 1, prompt_open ? 8 : 0);
@@ -1379,17 +1411,13 @@ static void DispatchHhbiosRequest(void) {
     WriteBdaByte(0x49, logical_mode);
   } else if (operation == 8) {
     if (IsTextPosition(text_position)) {
-      if (large_surface) {
-        raster_cursor(text_position, 16);
-      } else {
-        cursor_xor(text_position, 16);
-      }
+      raster_cursor(text_position, 16);
     }
   } else if (operation == 9) {
     if (IsTextPosition(text_position)) {
       TextPage(active_page)[TextCellIndex(text_position)] =
           (request.bx << 8) | (request.bx >> 8);
-      RepaintConsole();
+      RequestRepaint();
     }
   } else if (operation == 10) {
     u16 col = text_position & 255;
@@ -1428,8 +1456,7 @@ static void DispatchHhbiosRequest(void) {
     u16 text_offset = request.si;
     u16 character;
     u16 origin = viewport_y;
-    u8 previous_large = large_surface;
-    if (!begin_draw()) {
+      if (!begin_draw()) {
       return;
     }
     if ((text_position >> 8) == text_rows) {
@@ -1438,7 +1465,6 @@ static void DispatchHhbiosRequest(void) {
       invalidate_prompt();
       if (StatusInset()) {
         ++viewport_y;
-        large_surface = 1;
       }
     }
     while (text_offset < 0xfffe && (text_position & 255) < 80) {
@@ -1450,16 +1476,15 @@ static void DispatchHhbiosRequest(void) {
           *PTR(u8, request.es, text_offset) >= 0xa1 &&
           *PTR(u8, request.es, text_offset) <= 0xfe) {
         character = (character << 8) | *PTR(u8, request.es, text_offset++);
-        draw_wide(character, (request.bx & 255) * 257, text_position);
+        font_draw(character, (request.bx & 255) * 257, text_position, 2);
         text_position += 4;
       } else {
-        draw_wide(character, request.bx & 255, text_position);
+        font_draw(character, request.bx & 255, text_position, 2);
         text_position += 2;
       }
     }
     viewport_y = origin;
-    large_surface = previous_large;
-    end_draw();
+      end_draw();
   } else if (operation == 16) {
     boundary(&request);
   } else if (operation == 23) {
@@ -1494,6 +1519,13 @@ u16 CALL dispatch(void) {
   if (function == 0xff) {
     request.ax = 0x56;
     return 1;
+  }
+  /* Pixel access and hardware state see the text written before them. */
+  if (paint_pending &&
+      (function == 0x0c || function == 0x0d || function == 0x4f ||
+       (function == 0x14 && (subfunction == 8 || subfunction == 15 ||
+                             subfunction == 18 || subfunction == 20)))) {
+    RepaintConsole();
   }
   if (function == 0x14 && subfunction == 17) {
     request.ax = 0x5356;
@@ -1550,11 +1582,7 @@ u16 CALL dispatch(void) {
     } else if (!request.cx) {
       request.ax = 0;
     } else {
-      if (large_surface) {
-        raster_read(request.bx, offset, request.es, request.di, request.cx);
-      } else {
-        read_plane(request.bx, request.si, request.es, request.di, request.cx);
-      }
+      raster_read(request.bx, offset, request.es, request.di, request.cx);
       request.ax = active ? 0 : 1;
       if (!active) {
         UpdateKeyboardState();
@@ -1717,7 +1745,7 @@ u16 CALL dispatch(void) {
     case 7:
       ScrollText(active_page, function == 7, subfunction, page_number,
                  request.cx, request.dx);
-      RepaintConsole();
+      RequestRepaint();
       break;
     case 8:
       text_position = CursorPosition(page_number);
@@ -1743,7 +1771,7 @@ u16 CALL dispatch(void) {
             subfunction;
         ++i;
       }
-      RepaintConsole();
+      RequestRepaint();
       break;
     case 0x0b:
       /* DOS CLS uses the CGA palette interface even in text mode. The
@@ -1764,15 +1792,12 @@ u16 CALL dispatch(void) {
       break;
     case 0x0e:
       WriteTeletype((u8)subfunction, active_page);
-      RepaintConsole();
+      RequestRepaint();
       break;
     case 0x0c:
     case 0x0d:
       if (request.cx < screen.width && request.dx < screen.height) {
-        i = large_surface
-                ? raster_pixel(request.cx, request.dx, subfunction,
-                               function == 0x0c)
-                : pixel(request.cx, request.dx, subfunction, function == 0x0c);
+        i = raster_pixel(request.cx, request.dx, subfunction, function == 0x0c);
         if (function == 0x0d) {
           request.ax = (request.ax & 0xff00) | i;
         } else {
@@ -1860,7 +1885,7 @@ u16 CALL dispatch(void) {
       if (!(subfunction & 1)) {
         WriteBdaWord(0x50 + (page_number & 7) * 2, saved);
       }
-      RepaintConsole();
+      RequestRepaint();
       break;
     }
     case 0x14:
@@ -1912,7 +1937,8 @@ u16 CALL dispatch(void) {
 }
 
 void CALL tick(void) {
-  if (!active || ++counter < period || !text_ready()) {
+  if (!active || (++counter < period && !paint_pending) || PaintHeld() ||
+      !text_ready()) {
     return;
   }
   counter = 0;

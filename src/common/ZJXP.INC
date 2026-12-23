@@ -785,10 +785,6 @@ L_XXTRAIL:
 		MOV	BH,CH			;	  Ù–‘
         ; Keep pairing state, but do not fetch an unchanged pair wholly
         ; before the first changed cell. Direct S_XRHZ callers bypass this.
-        IFDEF XR_CUSTOM
-        CMP CS:glyph_width,1
-        JNE S_XRHZ
-        ENDIF
         PUSH DX
         INC DL
         CMP DL,CS:D_FIRSTCOL

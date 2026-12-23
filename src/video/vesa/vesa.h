@@ -22,8 +22,6 @@ typedef unsigned long u32;
 #define GLYPH_HEIGHT 20
 #define MAX_FONT_WIDTH 24
 #define MAX_FONT_HEIGHT 64
-/* Unpacked glyph temps. Matches the tallest face test (39 rows). */
-#define GLYPH_ROWS 39
 #define FORMAT_PLANAR4 3
 #define FORMAT_PACKED8 4
 #define FORMAT_DIRECT 6
@@ -111,7 +109,6 @@ extern u8 CALL last_row;
 extern u8 CALL hardware_mode;
 extern u8 CALL mouse_native;
 extern u32 CALL plane_bytes;
-extern u8 CALL large_surface;
 extern u8 CALL linear_color;
 extern u32 CALL lfb_bytes;
 extern u16 CALL mapped_block;
@@ -123,7 +120,6 @@ extern u8 CALL hanzi;
 extern u8 CALL traditional;
 extern u16 CALL shadow[TEXT_COLS * MAX_TEXT_ROWS];
 extern u16 CALL frame_alias_offset;
-void CALL font_get(u16 code, u16* out);
 void CALL font_seed(void);
 u16 CALL font_open(void);
 u16 CALL font_choose(u16 width, u16 height, u16 rows, u16 apply);
@@ -137,17 +133,18 @@ extern u16 CALL font_height;
 extern u16 CALL font_body_height;
 extern u8 CALL font_extended;
 extern char CALL font_name[64];
-void CALL font_get_large(u16 code, u32* out);
 void CALL font_draw(u16 code, u16 attribute, u16 position, u16 wide);
 void CALL raster_packed_cell(const u8* source, u16 attribute, u16 position,
                              u16 source_pitch, u16 source_bit);
+void CALL font_draw_half(u16 code, u16 half, u16 attribute, u16 position);
+void CALL raster_flush(void);
+void CALL raster_band(u16 position, u16 first, u16 rows, u16 color);
 void CALL font_bitmap_draw(const u8* source, u16 attribute, u16 position);
 void CALL bios(struct BiosRegisters* r);
 void CALL refresh(void);
 u16 CALL text_changed(void);
 void CALL refresh_dirty(void);
 u16 CALL text_ready(void);
-void CALL scroll_pixels(u16 first, u16 last, u16 count, u16 down);
 void CALL invalidate(void);
 void CALL invalidate_prompt(void);
 void CALL boundary(struct BiosRegisters* r);
@@ -159,22 +156,12 @@ void CALL end_draw(void);
 /* Cell ranges must fit in one segment; move_cells permits overlap. */
 void CALL move_cells(u16 FAR* buffer, u16 destination, u16 source, u16 count);
 void CALL fill_cells(u16 FAR* destination, u16 value, u16 count);
-void CALL draw(u16 code, u16 attribute, u16 position);
-void CALL draw_wide(u16 code, u16 attribute, u16 position);
-void CALL bitmap(u16 segment, u16 offset, u16 attribute, u16 position,
-                 u16 count);
 void CALL glyph(u16 code, u8* out);
-void CALL cursor_xor(u16 position, u16 lines);
-u16 CALL pixel(u16 x, u16 y, u16 color, u16 writing);
-void CALL read_plane(u16 plane, u16 offset, u16 segment, u16 destination,
-                     u16 count);
 u16 CALL initialize(void);
 void CALL install_paint(void);
 u16 CALL dispatch(void);
 void CALL tick(void);
 u16 CALL graphics_bank(u16 block);
-void CALL raster_cell(const u16* bits, u16 attribute, u16 position);
-void CALL raster_large_cell(const u32* bits, u16 attribute, u16 position);
 u16 CALL raster_scroll(u16 first, u16 last, u16 count, u16 down);
 void CALL raster_cursor(u16 position, u16 lines);
 void CALL raster_status_edge(u16 y, u16 color);
@@ -189,14 +176,10 @@ u16 CALL linear_use_bank(void);
 u16 CALL linear_bind_text(void);
 u16 CALL linear_text_isolated(void);
 void CALL linear_hline(u16 x, u16 y, u16 width, u16 color);
-void CALL linear_paint_spaces(void);
 void CALL note_direct_window(u16 far_off, u16 far_seg, u16 bank, u16 lfb);
-void CALL choose_bank_paint(void);
-extern u8 CALL bank_paint;
-void CALL linear_packed(const u8* source, u16 attribute, u16 position,
-                        u16 source_pitch, u16 source_bit);
-void CALL linear_words(const u16* bits, u16 attribute, u16 position);
-void CALL linear_large(const u32* bits, u16 attribute, u16 position);
+u16 CALL linear_row(u16 x, u16 y, const u8* pixels, u16 bytes);
+extern u32 CALL linear_palette[16];
+extern u8 CALL linear_bpp_bytes;
 u16 CALL linear_scroll(u16 first, u16 last, u16 count, u16 down);
 void CALL linear_cursor(u16 position, u16 lines);
 u16 CALL linear_pixel(u16 x, u16 y, u16 color, u16 writing);
@@ -208,6 +191,6 @@ u16 CALL mouse_erase(void);
 void CALL mouse_poll(void);
 void CALL mouse_paint(void);
 u16 CALL mouse_covers(u16 position);
-void CALL draw_half(const u16* bits, u16 attribute, u16 position);
+extern u16 CALL mouse_drawn; /* position of the painted pointer, or FFFFh */
 #endif
 #endif /* HHBIOS_SRC_VESA_H_ */

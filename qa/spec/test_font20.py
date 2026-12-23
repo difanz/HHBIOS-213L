@@ -115,6 +115,46 @@ class FontMachine:
         assert self.get('DS')==self.get('SS')==0x1000
         return self.get('AX')
 
+    def patch(self, address, data):
+        self.uc.mem_write(address, data)
+        self.uc.ctl_remove_cache(address, address + len(data))
+
+    def glyph(self, code):
+        """Rows of both cells as the store hands them to the strip renderer.
+
+        Pixels are left aligned in 32-bit rows, 64 per half; missing rows and
+        the right half of a western character are zero.
+        """
+        rows = [0] * 128
+        entry = 0x10000 + self.symbols['raster_packed_cell']
+        width, height = self.word('font_width'), self.word('font_height')
+
+        def observe(uc, address, size, _):
+            source, _, position, pitch, bit = struct.unpack(
+                '<5H', uc.mem_read(0x10000 + self.get('SP') + 2, 10))
+            assert position in (0, 1)
+            if not source:
+                return
+            data = bytes(uc.mem_read(0x10000 + source, pitch * height))
+            for y in range(height):
+                row = int.from_bytes(data[y * pitch:(y + 1) * pitch], 'big')
+                bits = row >> (pitch * 8 - bit - width) & ((1 << width) - 1)
+                rows[position * 64 + y] = bits << (32 - width)
+
+        first = bytes(self.uc.mem_read(entry, 1))
+        self.patch(entry, b'\xc3')
+        hook = self.uc.hook_add(UC_HOOK_CODE, observe, begin=entry, end=entry)
+        self.call('font_draw', code, 0x0707, 0, 1)
+        self.uc.hook_del(hook)
+        self.patch(entry, first)
+        return tuple(rows)
+
+    def native(self, code):
+        """The 10x23 view used with pixels.native_rows."""
+        rows = self.glyph(code)
+        assert not any(rows[23:64]) and not any(rows[87:])
+        return tuple(row >> 22 for row in rows[:23] + rows[64:87])
+
 
 def sized_font(width, height):
     """Small format fixture: blank, asymmetric ASCII A and Chinese 中."""
@@ -210,19 +250,16 @@ def test_variable_font_cache_and_half_boundaries(vesa_driver, kind, width, heigh
     assert m.call('font_open') == 1 and m.closed == 2
     assert (m.word('font_width'), m.word('font_height')) == (width, height)
     for code in (32, 65, 0xd6d0):
-        m.uc.mem_write(0x10000 + m.buffer, b'\xa5' * 516)
-        m.call('font_get_large', code, m.buffer + 2)
-        result = bytes(m.uc.mem_read(0x10000 + m.buffer, 516))
-        assert result[:2] == result[-2:] == b'\xa5\xa5'
+        result = m.glyph(code)
         expected = []
         for half in range(2):
             for y in range(64):
                 expected.append(sum(1 << (31 - x) for x in range(width)
                     if y < height and code != 32 and (half == 0 or code >= 256)
                     and ((x + half * width) * 3 + y * 5) % 11 < 4))
-        assert struct.unpack('<128I', result[2:-2]) == tuple(expected)
+        assert result == tuple(expected)
         moves = m.moves
-        m.call('font_get_large', code, m.buffer + 2)
+        m.glyph(code)
         assert m.moves == moves
 
 
@@ -243,8 +280,7 @@ def test_variable_font_downloaded_bitmap_fills_cell(vesa_driver, width, height):
     offset = len(m.data) - 32 + 32768 + code * 16
     m.payload[offset:offset + 16] = bitmap
     m.uc.mem_write(0x10000 + m.symbols['font_custom'] + code, b'\1')
-    m.call('font_get_large', code, m.buffer)
-    result = struct.unpack('<128I', m.uc.mem_read(0x10000 + m.buffer, 512))
+    result = m.glyph(code)
     expected = [sum(1 << (31 - x) for x in range(width)
                     if bitmap[y * 16 // height] & (128 >> (x * 8 // width)))
                 for y in range(height)]
@@ -262,12 +298,8 @@ def test_font_load_cache_and_traditional_bank(vesa_driver,kind):
         for code in (32,65,0xba,0xc9,0xa6a1,0xa6c1,0xbaba,0xd6d0,0xcec4,0xd7d6):
             for repeated in range(2):
                 before=m.moves
-                m.uc.mem_write(0x10000+m.buffer,b'\xa5'*96)
-                m.call('font_get',code,m.buffer+2)
-                out=bytes(m.uc.mem_read(0x10000+m.buffer,96))
-                assert out[:2]==out[-2:]==b'\xa5\xa5'
                 expected=native_rows(code,traditional=traditional)+native_rows(code,1,traditional)
-                assert struct.unpack('<46H',out[2:-2])==tuple(v << 6 for v in expected)
+                assert m.native(code)==tuple(expected)
                 if repeated: assert m.moves==before
     assert m.word('font_fault')==0
     m.call('font_close'); assert not m.allocated
@@ -289,11 +321,10 @@ def test_font_failed_install_closes_file_and_releases_storage(vesa_driver,kind,c
 @pytest.mark.parametrize('kind',['xms','ems'])
 def test_runtime_font_failure_is_not_cached(vesa_driver,kind):
     m=FontMachine(vesa_driver,kind); assert m.call('font_open')==1
-    m.failure='move'; m.call('font_get',65,m.buffer)
-    assert m.word('font_fault')==1 and m.uc.mem_read(0x10000+m.buffer,92)==bytes(92)
-    m.failure=None; before=m.moves; m.call('font_get',65,m.buffer)
+    m.failure='move'; assert not any(m.native(65)) and m.word('font_fault')==1
+    m.failure=None; before=m.moves
+    assert m.native(65)[:23]==tuple(native_rows(65))
     assert m.moves==before+2
-    assert struct.unpack('<23H',m.uc.mem_read(0x10000+m.buffer,46))==tuple(v << 6 for v in native_rows(65))
 
 
 @pytest.mark.parametrize('kind', ['xms', 'ems'])
@@ -302,14 +333,12 @@ def test_alphabet_fits_cache_and_batches_record_map_reads(vesa_driver, kind):
     assert m.call('font_open') == 1
     before = m.moves
     for code in range(65, 91):
-        m.call('font_get', code, m.buffer)
-        assert struct.unpack('<23H', m.uc.mem_read(0x10000+m.buffer, 46)) == tuple(
-            v << 6 for v in native_rows(code))
+        assert m.native(code)[:23] == tuple(native_rows(code))
     assert m.moves-before == 27  # one map page and 26 glyphs
     before = m.moves
     for _ in range(3):
         for code in range(65, 91):
-            m.call('font_get', code, m.buffer)
+            m.glyph(code)
     assert m.moves == before
 
 
@@ -327,7 +356,7 @@ def test_large_native_working_set_reuses_cached_pixels(vesa_driver, kind, filena
     before = m.moves
     for cycle in range(3):
         for code in range(65, 65 + count):
-            m.call('font_get_large', code, m.buffer)
+            pixels_seen = m.glyph(code)
             record = struct.unpack_from('<H', data, 32 + code * 2)[0]
             pixels = data[32 + 33736 + record * record_bytes:]
             expected = []
@@ -339,7 +368,7 @@ def test_large_native_working_set_reuses_cached_pixels(vesa_driver, kind, filena
                         for x in range(width):
                             bits |= ((row >> (stride * 8 - 1 - x - half * width)) & 1) << (31 - x)
                     expected.append(bits)
-            assert struct.unpack('<128I', m.uc.mem_read(0x10000 + m.buffer, 512)) == tuple(expected)
+            assert pixels_seen == tuple(expected)
         assert m.moves - before == count + 1, 'A warmed working set must not fetch glyphs again'
         assert bytes(m.uc.mem_read(0x10000 + m.symbols['text_transfer'], 8192)) == snapshot
 
@@ -352,17 +381,18 @@ def test_cropped_alphabet_stays_resident_without_repacking(vesa_driver):
     def count_instruction(*unused):
         instructions[0] += 1
 
-    m.uc.hook_add(UC_HOOK_CODE, count_instruction)
     for code in range(65, 91):
-        m.call('font_get_large', code, m.buffer)
+        m.glyph(code)
+    m.patch(0x10000 + m.symbols['raster_packed_cell'], b'\xc3')
+    m.uc.hook_add(UC_HOOK_CODE, count_instruction)
     instructions[0] = 0
     moves = m.moves
     for code in range(65, 91):
-        m.call('font_get_large', code, m.buffer)
+        m.call('font_draw', code, 7, 0, 1)
     assert m.moves == moves
-    # Leave room for compiler variation, but catch a return to the costly
+    # Leave room for compiler variation, but catch a return to a per-pixel
     # fetch/repack loop (over 140,000 instructions for this working set).
-    assert 10000 < instructions[0] < 100000
+    assert 0 < instructions[0] < 60000
 
 
 @pytest.mark.parametrize('kind', ['xms', 'ems'])
@@ -394,7 +424,7 @@ def test_mixed_glyph_cache_wrap_keeps_every_pixel(vesa_driver, kind, width, heig
     m.payload[offset:offset + 16] = custom
     m.uc.mem_write(0x10000 + m.symbols['font_custom'] + custom_code, b'\1')
     for code in list(range(61)) + list(range(60, -1, -1)):
-        m.call('font_get_large', code, m.buffer)
+        seen = m.glyph(code)
         pixels = records[code]
         expected = []
         for half in range(2):
@@ -402,15 +432,15 @@ def test_mixed_glyph_cache_wrap_keeps_every_pixel(vesa_driver, kind, width, heig
                 bits = 0
                 if y < height:
                     row = int.from_bytes(pixels[y * stride:(y + 1) * stride], 'big')
-                    bits = ((row >> (stride * 8 - (half + 1) * width)) &
+                    # Western text is one cell and a space is always blank.
+                    bits = 0 if code == 32 or half and code < 256 else ((row >> (stride * 8 - (half + 1) * width)) &
                             ((1 << width) - 1)) << (32 - width)
                 expected.append(bits)
-        assert struct.unpack('<128I', m.uc.mem_read(0x10000 + m.buffer, 512)) == tuple(expected)
-        m.call('font_get_large', custom_code, m.buffer)
+        assert seen == tuple(expected)
         expected_custom = [sum(1 << (31 - x) for x in range(width)
                            if custom[y * 16 // height] & (128 >> (x * 8 // width)))
                            for y in range(height)]
-        assert struct.unpack('<128I', m.uc.mem_read(0x10000 + m.buffer, 512)) == tuple(
+        assert m.glyph(custom_code) == tuple(
             expected_custom + [0] * (128 - height))
 
 
@@ -421,12 +451,12 @@ def test_font_row_switch_discards_compact_cache(vesa_driver):
         assert m.call('font_choose', 1280, 1024, rows, 1)
         assert m.word('font_height') == height
         for code in (65, 0xd6d0, 65):
-            m.call('font_get_large', code, m.buffer)
+            seen = m.glyph(code)
             expected = [sum(1 << (31 - x) for x in range(16)
                             if y < height and (half == 0 or code >= 256) and
                             ((x + half * 16) * 3 + y * 5) % 11 < 4)
                         for half in range(2) for y in range(64)]
-            assert struct.unpack('<128I', m.uc.mem_read(0x10000 + m.buffer, 512)) == tuple(expected)
+            assert seen == tuple(expected)
 
 
 @pytest.mark.parametrize('kind', ['xms', 'ems'])
@@ -434,19 +464,12 @@ def test_record_map_tail_and_failed_replacement(vesa_driver, kind):
     m = FontMachine(vesa_driver, kind)
     assert m.call('font_open') == 1
     for code in (0xf7fe, 65, 0xf7fd):
-        m.call('font_get', code, m.buffer)
-        expected = native_rows(code)+native_rows(code, 1)
-        assert struct.unpack('<46H', m.uc.mem_read(0x10000+m.buffer, 92)) == tuple(
-            v << 6 for v in expected)
+        assert m.native(code) == tuple(native_rows(code)+native_rows(code, 1))
     m.failure = 'move'
-    m.call('font_get', 32, m.buffer)
-    assert m.uc.mem_read(0x10000+m.buffer, 92) == bytes(92)
+    assert not any(m.glyph(66))
     m.failure = None
-    m.call('font_get', 32, m.buffer)
-    m.call('font_get', 0xf7fc, m.buffer)
-    expected = native_rows(0xf7fc)+native_rows(0xf7fc, 1)
-    assert struct.unpack('<46H', m.uc.mem_read(0x10000+m.buffer, 92)) == tuple(
-        v << 6 for v in expected)
+    assert m.native(66)[:23] == tuple(native_rows(66))
+    assert m.native(0xf7fc) == tuple(native_rows(0xf7fc)+native_rows(0xf7fc, 1))
 
 
 @pytest.mark.parametrize('kind',['xms','ems'])
@@ -468,9 +491,8 @@ def test_downloaded_glyph_updates_without_invalidating_unrelated_cells(vesa_driv
     m.uc.mem_write(address,bytes(bitmap)); m.call('font_sync')
     flags=bytes(m.uc.mem_read(0x10000+m.symbols['font_custom'],256))
     assert [i for i,f in enumerate(flags) if f&1]==[code]
-    m.call('font_get',code,m.buffer)
-    expected=sum(((0x81>>(7-x*8//10))&1)<<(15-x) for x in range(10))
-    assert struct.unpack('<46H',m.uc.mem_read(0x10000+m.buffer,92))==(expected,)*23+(0,)*23
+    expected=sum(((0x81>>(7-x*8//10))&1)<<(9-x) for x in range(10))
+    assert m.native(code)==(expected,)*23+(0,)*23
     moves=m.moves
     assert len(invalidations)==1
     invalidations.clear()
@@ -481,7 +503,7 @@ def test_downloaded_glyph_updates_without_invalidating_unrelated_cells(vesa_driv
     # An unchanged 4 KiB snapshot needs one dword comparison per four bytes,
     # not a per-character ROM comparison and another walk over the text page.
     assert len(instructions)<4096
-    m.call('font_get',code,m.buffer)
+    m.glyph(code)
     assert m.moves==moves+1, 'Unchanged glyph must reuse its decoded cache entry'
     assert invalidations==[]
     screen=bytes([code,7,65,7])*1000
@@ -492,7 +514,6 @@ def test_downloaded_glyph_updates_without_invalidating_unrelated_cells(vesa_driv
     shadow=bytes(m.uc.mem_read(0x10000+m.symbols['shadow'],4000))
     assert shadow[2::4]==screen[2::4] and shadow[3::4]==screen[3::4]
     assert shadow[1::4]==bytes([0xf8])*1000
-    m.call('font_get',code,m.buffer)
-    assert struct.unpack('<23H',m.uc.mem_read(0x10000+m.buffer,46))==(0xffc0,)*23
-    m.uc.mem_write(address,rom); m.call('font_sync'); m.call('font_get',code,m.buffer)
-    assert struct.unpack('<23H',m.uc.mem_read(0x10000+m.buffer,46))==tuple(v<<6 for v in native_rows(code))
+    assert m.native(code)[:23]==(0x3ff,)*23
+    m.uc.mem_write(address,rom); m.call('font_sync')
+    assert m.native(code)[:23]==tuple(native_rows(code))

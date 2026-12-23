@@ -98,6 +98,7 @@ static void measure(FILE* out, const char* name, int kind) {
     video(0x1500, 0, 0, 0);
   } else if (kind == 3) {
     video(0x0601, 0x0700, 0, (24 << 8) | 79);
+    video(0x1500, 0, 0, 0); /* Scrolls are deferred; settle this one here. */
   } else if (kind == 4) {
     fill_hanzi(1);
     video(0x1500, 0, 0, 0);

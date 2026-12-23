@@ -474,7 +474,7 @@ def test_large_plane_capture_splits_banks_and_restores_text_mapping(vesa_driver,
         m.put('AX',0x014f if failure and bank==1 else 0x004f)
         m.uc.mem_write(0xa0000,bytes([0x30+bank])*65536)
     m=Driver(vesa_driver,bios)
-    m.write('active',b'\1'); m.write('large_surface',b'\1'); m.write('banked_text',b'\1')
+    m.write('active',b'\1'); m.write('banked_text',b'\1')
     m.write('text_bank',struct.pack('<H',6)); m.write('bank_step',struct.pack('<H',1))
     m.write('plane_bytes',struct.pack('<I',163840)); m.write('keyboard_segment',b'\0\x20')
     m.write('screen',struct.pack('<4H',1280,1024,160,0xa000))
@@ -650,7 +650,7 @@ def status_renderer(vesa_driver):
         stack = (machine.get('SS') << 4) + machine.get('SP') + 2
         glyphs.append(struct.unpack('<3H', uc.mem_read(stack, 6)))
     # Observe calls to the real rasterizer; do not replace it with a stub.
-    draw = 0x10000 + machine.symbols['draw']
+    draw = 0x10000 + machine.symbols['font_draw']
     machine.uc.hook_add(UC_HOOK_CODE, observe_draw, begin=draw, end=draw)
     machine.run(AX=0x1400, limit=1000000)
     glyphs.clear(); banks.clear()
@@ -901,6 +901,11 @@ def test_cursor_move_batches_banks_and_retains_logical_position(vesa_driver, fai
     machine.run(AX=0x0100, CX=0x0d0e)
     banks.clear()
     failure = wanted_failure
+    # Flat memory has no planes, so four XOR passes cancel: observe the stores.
+    writes = []
+    machine.uc.hook_add(UC_HOOK_MEM_WRITE,
+                        lambda uc, access, address, size, value, _: writes.append(address),
+                        begin=0xa0000, end=0xa0000 + 59999)
     machine.run(AX=0x0200, BX=0, DX=0x0103)
     assert machine.uc.mem_read(0x450, 2) == b'\3\1'
     assert banks == ([0] if failure == 0 else [0, 1])
@@ -909,13 +914,15 @@ def test_cursor_move_batches_banks_and_retains_logical_position(vesa_driver, fai
         assert machine.uc.mem_read(0x20101, 1) == b'\xff'
         return
     pixels = bytes(machine.uc.mem_read(0xa0000, 60000))
-    assert any(pixels)
+    assert writes
+    writes.clear()
     # Repeated calls and another page's caret must leave the active pixels
     # intact without entering the graphics bank at all.
     for page, position in ((0, 0x0103), (1, 0x0709)):
         banks.clear()
         machine.run(AX=0x0200, BX=page << 8, DX=position)
         assert banks == []
+        assert not writes
         assert bytes(machine.uc.mem_read(0xa0000, 60000)) == pixels
         assert machine.uc.mem_read(0x450 + page * 2, 2) == struct.pack('<H', position)
     machine.run(AX=0x0100, CX=0x2000)

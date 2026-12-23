@@ -164,15 +164,22 @@ def test_stationary_mouse_and_caret_do_not_redraw_on_idle_ticks(vesa_driver):
     m.run(AX=0x140d, BX=0x0100)
     m.run(AX=0x140b, BX=0)
     m.uc.mem_write(0xb8000, b' \x07'*2000)
+
+    def tick():
+        # The original IRQ0 handler advances the BIOS clock first.
+        count = struct.unpack('<I', m.uc.mem_read(0x46c, 4))[0]
+        m.uc.mem_write(0x46c, struct.pack('<I', count + 1))
+        m.run('tick', limit=20000000)
+
     m.uc.mem_write(0x450, struct.pack('<H', 2))
     m.run('int33_handler', AX=1)
-    m.run('tick', limit=20000000)
+    tick()
     writes = []
     m.uc.hook_add(UC_HOOK_MEM_WRITE,
         lambda uc, access, address, size, value, _: writes.append((address, size)),
         begin=0xa0000, end=0xaffff)
     for _ in range(8):
-        m.run('tick', limit=20000000)
+        tick()
     assert not writes
     # Moving onto the caret, changing its masks, and changing B800 underneath
     # it must each repaint once; the following idle tick must settle again.
@@ -185,10 +192,10 @@ def test_stationary_mouse_and_caret_do_not_redraw_on_idle_ticks(vesa_driver):
             m.uc.mem_write(0xb8004, b'A\x1f')
         else:
             m.run('int33_handler', AX=2)
-        m.run('tick', limit=20000000)
+        tick()
         assert writes, operation
         writes.clear()
-        m.run('tick', limit=20000000)
+        tick()
         assert not writes, operation
 
 
@@ -225,8 +232,7 @@ def test_mouse_masks_apply_to_displayed_character(vesa_driver, policy, byte,
         stack = m.get('SS')*16+m.get('SP')
         glyphs.append(struct.unpack('<H', uc.mem_read(stack+2, 2))[0])
 
-    function = 'font_get_large' if extended else 'font_get'
-    address = 0x10000+m.symbols[function]
+    address = 0x10000+m.symbols['font_draw_half']
     m.uc.hook_add(UC_HOOK_CODE, observe, begin=address, end=address)
     m.run('mouse_paint', limit=1000000)
     assert glyphs == [expected]

@@ -17,26 +17,23 @@ extrn resident_bytes:word
 extrn display_start:word, split_line:word
 extrn text_bank:word, banked_text_allowed:byte
 extrn requested_mode:word, requested_rows:word
-extrn plane_bytes:dword, bank_step:word, large_surface:byte
+extrn plane_bytes:dword, bank_step:word
 extrn linear_color:byte
 extrn direct_lfb_ok:near, linear_bind_v86:near, have_bank:byte
 extrn linear_bind_text:near, linear_use_bank:near, linear_text_isolated:near
 extrn mode_selected:byte
 extrn text_rows:word, text_cells:word, page_bytes:word, last_row:byte
-extrn raster_cell:near, raster_stencil:near
+extrn raster_flush:near, cur_bank:word
 extrn old33:dword, int33_handler:far
 extrn mouse_resume:near, mouse_suspend:near
 extrn mouse_native:byte
 extrn font_segment:word, font_offset:word, active:byte, busy:byte, traditional:byte
 extrn direct:byte
 extrn prompt_notify:byte
-extrn font_get:near, font_open:near, font_close:near, font_bitmap:near
+extrn font_open:near, font_close:near
 extrn font_sync:near, font_custom:byte
-extrn font_extended:byte, font_name:byte, font_draw:near, font_bitmap_draw:near
+extrn font_name:byte, font_draw:near
 extrn font_selected:byte
-CELL_WIDTH equ 10
-CELL_HEIGHT equ 23
-GLYPH_HEIGHT equ 20
 start: jmp install
 
 old10 dd 0
@@ -52,15 +49,6 @@ public policy, hanzi, shadow, frame_alias_offset
 hanzi db 1
 D_B800 dw 0b800h
 D_005A db 1
-glyph_bits dw CELL_HEIGHT*2 dup (0)
-wide_bits dw CELL_HEIGHT*2 dup (0)
-legacy_bits db 16 dup (0)
-raster_rows dw CELL_HEIGHT dup (0)
-cell_mask dw 0
-cell_shift db 0
-cursor_bits dw 0
-cell_attr db 0
-glyph_width db 1
 saved_gc db 9 dup (0)
 saved_seq db 0
 saved_memory_mode db 0
@@ -770,8 +758,6 @@ refresh_dirty endp
 ; must still reach the full classifier with the entire old page intact.
 refresh_ascii proc near
     save_regs
-    cmp cs:glyph_width,1
-    jne ascii_fallback
     mov al,cs:D_ZBFS
     cmp al,cs:D_LASTMODE
     jne ascii_fallback
@@ -1084,8 +1070,7 @@ refresh_hanzi:
     ret
 classifier_policy endp
 
-; Each glyph has a planar backend. Pixel pitch is explicit; classifier
-; row/column values never stand for framebuffer byte offsets.
+; Cells are collected into strips by the raster module.
 S_XSZF proc near
     xor ah,ah
     jmp draw_font
@@ -1099,9 +1084,7 @@ draw_font proc near
     save_regs
     push cs
     pop ds
-    xor cx,cx
-    mov cl,cs:glyph_width
-    push cx
+    push 1
     push dx
     push bx
     push ax
@@ -1110,242 +1093,6 @@ draw_font proc near
     load_regs
     ret
 draw_font endp
-
-; DS:SI is 23 left-aligned ten-bit words. Wide text doubles each pixel and
-; splits at a cell boundary; the ten-pixel grid is unchanged.
-blit_cell proc near
-    cmp cs:glyph_width,2
-    je blit_double
-    jmp blit_narrow
-blit_double:
-    save_regs
-    push bx
-    push dx
-    mov di,offset wide_bits
-    mov cx,CELL_HEIGHT
-blit_double_row:
-    lodsw
-    push cx
-    xor bx,bx
-    xor dx,dx
-    mov cx,10
-blit_double_bit:
-    shl ax,1
-    rcl bx,1
-    rcl dx,1
-    shl bx,1
-    rcl dx,1
-    test bl,2
-    jz blit_double_zero
-    or bl,1
-blit_double_zero:
-    loop blit_double_bit
-    ; DX:BX contains 20 bits. Each output word is left-aligned.
-    mov ax,bx
-    mov cl,4
-    shr ax,cl
-    mov cl,12
-    shl dx,cl
-    or ax,dx
-    and ax,0ffc0h
-    mov cs:[di],ax
-    mov cl,6
-    shl bx,cl
-    mov cs:[di+CELL_HEIGHT*2],bx
-    add di,2
-    pop cx
-    loop blit_double_row
-    pop dx
-    pop bx
-    push cs
-    pop ds
-    mov si,offset wide_bits
-    call blit_narrow
-    inc dl
-    mov si,offset wide_bits+CELL_HEIGHT*2
-    call blit_narrow
-    load_regs
-    ret
-blit_cell endp
-
-public draw_half
-draw_half proc near
-    push bp
-    mov bp,sp
-    save_regs
-    call video_begin
-    jc half_done
-    push cs
-    pop ds
-    mov si,[bp+4]
-    mov bx,[bp+6]
-    mov dx,[bp+8]
-    call blit_narrow
-    call video_end
-half_done:
-    load_regs
-    pop bp
-    ret
-draw_half endp
-
-; Ten-pixel cells share framebuffer bytes. The common stencil routine keeps
-; their edge pixels while writing all four planes together.
-blit_narrow proc near
-    save_regs
-    cmp cs:large_surface,0
-    je blit_fixed
-    push dx
-    xor bh,bh
-    push bx
-    push si
-    call raster_cell
-    add sp,6
-    jmp blit_done
-blit_fixed:
-    cmp dl,80
-    jae blit_done
-    cmp dh,25
-    ja blit_done
-    mov cs:cell_attr,bl
-    mov bp,dx
-    xor ax,ax
-    mov al,dl
-    mov bx,CELL_WIDTH
-    mul bx
-    mov cl,al
-    and cl,7
-    mov cs:cell_shift,cl
-    mov dx,0ffc0h
-    shr dx,cl
-    xchg dh,dl
-    mov cs:cell_mask,dx
-    shr ax,1
-    shr ax,1
-    shr ax,1
-    mov di,ax
-    mov ax,bp
-    mov al,ah
-    xor ah,ah
-    mov bx,CELL_HEIGHT
-    mul bx
-    mul cs:display_pitch
-    add di,ax
-    xor bx,bx
-    mov bp,offset raster_rows
-blit_prepare:
-    lodsw
-    mov cl,cs:cell_shift
-    shr ax,cl
-    xchg al,ah
-    mov cs:[bp],ax
-    add bp,2
-    inc bx
-    cmp bx,CELL_HEIGHT
-    jb blit_prepare
-    push 2                     ; source row pitch
-    xor ax,ax
-    mov al,cs:cell_attr
-    push ax
-    push offset cell_mask
-    push 2                     ; destination bytes per row
-    push CELL_HEIGHT
-    push di
-    push offset raster_rows
-    call raster_stencil
-    add sp,14
-blit_done:
-    load_regs
-    ret
-blit_narrow endp
-
-public draw, draw_wide
-draw_wide proc near
-    mov cs:glyph_width,2
-    jmp draw
-draw_wide endp
-draw proc near
-    push bp
-    mov bp,sp
-    save_regs
-    call video_begin
-    jc draw_exit
-    mov ax,[bp+4]
-    mov bx,[bp+6]
-    mov dx,[bp+8]
-    or ah,ah
-    jz draw_ascii
-    call S_XSHZ
-    jmp short draw_done
-draw_ascii:
-    call S_XSZF
-draw_done:
-    call video_end
-draw_exit:
-    mov cs:glyph_width,1
-    load_regs
-    pop bp
-    ret
-draw endp
-
-public bitmap
-bitmap proc near
-    push bp
-    mov bp,sp
-    save_regs
-    call video_begin
-    jc bitmap_done
-    mov ds,[bp+4]
-    mov si,[bp+6]
-    mov bx,[bp+8]
-    mov dx,[bp+10]
-    mov cx,[bp+12]
-bitmap_column:
-    push cx
-    push cs
-    pop es
-    mov di,offset legacy_bits
-    mov cx,8
-    rep movsw
-    push ds
-    push si
-    push cs
-    pop ds
-    push bx
-    push dx
-    cmp cs:font_extended,0
-    je bitmap_fixed_font
-    push dx
-    push bx
-    mov ax,offset legacy_bits
-    push ax
-    call font_bitmap_draw
-    add sp,6
-    pop dx
-    pop bx
-    jmp short bitmap_next
-bitmap_fixed_font:
-    mov ax,offset glyph_bits
-    push ax
-    mov ax,offset legacy_bits
-    push ax
-    call font_bitmap
-    add sp,4
-    pop dx
-    pop bx
-    mov si,offset glyph_bits
-    call blit_cell
-bitmap_next:
-    pop si
-    pop ds
-    inc dl
-    pop cx
-    loop bitmap_column
-    call video_end
-bitmap_done:
-    load_regs
-    pop bp
-    ret
-bitmap endp
 
 public glyph
 glyph proc near
@@ -1385,70 +1132,6 @@ glyph_done:
     pop bp
     ret
 glyph endp
-
-public cursor_xor
-cursor_xor proc near
-    push bp
-    mov bp,sp
-    save_regs
-    call video_begin
-    jc cursor_exit
-    mov ax,[bp+4]
-    mov bx,ax
-    mov al,ah
-    xor ah,ah
-    mov dx,CELL_HEIGHT
-    mul dx
-    add ax,GLYPH_HEIGHT-1
-    mul cs:display_pitch
-    mov di,ax
-    xor ax,ax
-    mov al,bl
-    mov dx,CELL_WIDTH
-    mul dx
-    mov cl,al
-    and cl,7
-    mov dx,0ffc0h
-    shr dx,cl
-    xchg dh,dl
-    mov cs:cursor_bits,dx
-    shr ax,1
-    shr ax,1
-    shr ax,1
-    add di,ax
-    mov es,cs:framebuffer
-    mov ax,[bp+6]
-    cmp ax,16
-    jbe cursor_lines
-    mov ax,16
-cursor_lines:
-    mov bx,GLYPH_HEIGHT
-    mul bx
-    add ax,15
-    mov cl,4
-    shr ax,cl
-    mov cx,ax
-    jcxz cursor_done
-    mov dx,3ceh
-    mov ax,1803h
-    out dx,ax
-cursor_line:
-    mov al,es:[di]
-    mov ax,cs:cursor_bits
-    mov es:[di],al
-    mov al,es:[di+1]
-    mov es:[di+1],ah
-    sub di,cs:display_pitch
-    loop cursor_line
-    mov ax,3
-    out dx,ax
-cursor_done:
-    call video_end
-cursor_exit:
-    load_regs
-    pop bp
-    ret
-cursor_xor endp
 
 ; Restore application GC/SEQ values and selected indexes after each batch.
 ; C prompt/string operations can enclose multiple glyphs in one transaction.
@@ -1539,6 +1222,10 @@ video_direct:
     out dx,ax
     jmp short video_ready
 video_nested:
+    ; Settle earlier cells before anything reads or draws over them.
+    push cs
+    pop ds
+    call raster_flush
     inc cs:video_depth
     jmp short video_ready
 video_linear:
@@ -1546,6 +1233,7 @@ video_linear:
     je video_linear_depth
     call snapshot_text
 video_linear_depth:
+    mov cs:cur_bank,0ffffh
     mov cs:video_depth,1
 video_ready:
     load_regs
@@ -1574,8 +1262,18 @@ video_end proc near
 video_outer_end:
     push cs
     pop ds
+    call raster_flush
     cmp cs:linear_color,0
     je video_end_vga
+    cmp cs:banked_text,0
+    je video_copy_pending
+    cmp cs:cur_bank,0ffffh
+    je video_copy_pending
+    ; Drawing moved the window that also shows the text bank.
+    mov dx,cs:text_bank
+    call select_bank
+    jnc video_copy_pending
+    mov cs:active,0
     jmp video_copy_pending
 video_end_vga:
     cmp cs:banked_text,0
@@ -1633,193 +1331,6 @@ video_finished:
     load_regs
     ret
 video_end endp
-
-; Native 800x600 full-width scroll. Write mode 1 copies the four VGA latches
-; together. Direction handles overlap; the IME strip is outside this range.
-public scroll_pixels
-scroll_pixels proc near
-    push bp
-    mov bp,sp
-    save_regs
-    call video_begin
-    jc scroll_pixels_done
-    mov ax,[bp+6]              ; last row
-    sub ax,[bp+4]              ; first row
-    inc ax
-    sub ax,[bp+8]              ; rows retained
-    mov bx,2300               ; 23 scanlines * 100 bytes per plane
-    mul bx
-    mov cx,ax
-    mov ax,[bp+4]
-    mul bx
-    mov di,ax
-    mov ax,[bp+8]
-    mul bx
-    mov si,di
-    add si,ax
-    cmp word ptr [bp+10],0
-    je scroll_pixels_forward
-    xchg si,di
-    add si,cx
-    add di,cx
-    dec si
-    dec di
-    std
-scroll_pixels_forward:
-    mov ax,cs:framebuffer
-    mov ds,ax
-    mov es,ax
-    mov dx,3ceh
-    mov ax,0105h
-    out dx,ax
-    rep movsb
-    cld
-    call video_end
-    ; The framebuffer and its shadow describe the same retained rows.
-    push cs
-    pop ds
-    push cs
-    pop es
-    mov ax,[bp+6]
-    sub ax,[bp+4]
-    inc ax
-    sub ax,[bp+8]
-    mov bx,160
-    mul bx
-    mov cx,ax
-    shr cx,1
-    mov ax,[bp+4]
-    mul bx
-    mov di,offset D_XPQ
-    add di,ax
-    mov ax,[bp+8]
-    mul bx
-    mov si,di
-    add si,ax
-    cmp word ptr [bp+10],0
-    je scroll_shadow_forward
-    xchg si,di
-    mov ax,cx
-    shl ax,1
-    add si,ax
-    add di,ax
-    sub si,2
-    sub di,2
-    std
-scroll_shadow_forward:
-    rep movsw
-    cld
-scroll_pixels_done:
-    load_regs
-    pop bp
-    ret
-scroll_pixels endp
-
-public pixel
-pixel proc near
-    push bp
-    mov bp,sp
-    push bx
-    push si
-    push di
-    push es
-    call video_begin
-    jc pixel_failed
-    mov ax,[bp+6]
-    mul cs:display_pitch
-    mov di,ax
-    mov bx,[bp+4]
-    mov cx,bx
-    and cl,7
-    mov ah,80h
-    shr ah,cl
-    mov si,ax
-    mov cl,3
-    shr bx,cl
-    add di,bx
-    mov es,cs:framebuffer
-    xor bx,bx
-    mov cl,1
-pixel_plane:
-    mov dx,3ceh
-    mov al,4
-    mov ah,bl
-    out dx,ax
-    mov al,es:[di]
-    mov dx,si
-    test al,dh
-    jz pixel_bit
-    or bh,cl
-pixel_bit:
-    cmp word ptr [bp+10],0
-    je pixel_next
-    mov dl,cl
-    test byte ptr [bp+8],80h
-    jnz pixel_xor
-    not dh
-    and al,dh
-    not dh
-    test byte ptr [bp+8],dl
-    jz pixel_store
-    or al,dh
-    jmp short pixel_store
-pixel_xor:
-    test byte ptr [bp+8],dl
-    jz pixel_next
-    xor al,dh
-pixel_store:
-    push ax
-    mov dx,3c4h
-    mov al,2
-    mov ah,cl
-    out dx,ax
-    pop ax
-    mov es:[di],al
-pixel_next:
-    shl cl,1
-    inc bl
-    cmp bl,4
-    jb pixel_plane
-    xor ax,ax
-    mov al,bh
-    call video_end
-    jmp short pixel_done
-pixel_failed:
-    xor ax,ax
-pixel_done:
-    pop es
-    pop di
-    pop si
-    pop bx
-    pop bp
-    ret
-pixel endp
-
-; Bank-aware raw observation/capture API. No framebuffer address is promised
-; permanently mapped while the console uses a separate B800 text window.
-public read_plane
-read_plane proc near
-    push bp
-    mov bp,sp
-    save_regs
-    call video_begin
-    jc read_done
-    mov ah,byte ptr [bp+4]
-    mov al,4
-    mov dx,3ceh
-    out dx,ax
-    mov si,[bp+6]
-    mov es,[bp+8]
-    mov di,[bp+10]
-    mov cx,[bp+12]
-    mov ds,cs:framebuffer
-    rep movsb
-    call video_end
-read_done:
-    load_regs
-    pop bp
-    ret
-read_plane endp
 
 public boundary
 boundary proc near
