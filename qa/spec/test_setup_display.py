@@ -75,7 +75,7 @@ def test_checksum_and_empty_descriptor_are_not_resolution_evidence(setup_policy)
 def test_catalog_separates_panel_bios_and_console_support(setup_policy):
     m,f = capable(); m.modes = 0
     decode(setup_policy,m,edid(1366,768))
-    add_mode(setup_policy,m,0x201,mode_info(1366,768,bpp=32))
+    add_mode(setup_policy,m,0x201,mode_info(1366,768,bpp=24))
     assert m.preferred_bios == 1 and m.display_count == 0
     add_mode(setup_policy,m,0x220,mode_info(1920,1080))
     add_mode(setup_policy,m,0x221,mode_info(1366,768))
@@ -116,7 +116,7 @@ def test_bounded_mode_catalog_does_not_overrun(setup_policy):
 def test_complete_catalog_keeps_color_modes_and_rejection_reasons(setup_policy):
     m = Machine(vbe_version=0x200)
     add_mode(setup_policy, m, 0x242, mode_info(1920, 1080))
-    add_mode(setup_policy, m, 0x243, mode_info(1920, 1080, bpp=32))
+    add_mode(setup_policy, m, 0x243, mode_info(1920, 1080, bpp=24))
     add_mode(setup_policy, m, 0x106, mode_info(1280, 1024, pages=0))
     small = mode_info(640, 480)
     add_mode(setup_policy, m, 0x12f, small)

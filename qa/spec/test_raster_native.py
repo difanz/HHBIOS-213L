@@ -25,7 +25,7 @@ def test_native_spans_overwrite_without_vram_reads(vesa_driver, width, rows,
     machine.uc.mem_write(0xa0000, initial)
     machine.uc.mem_write(0x1d000, source)
     machine.uc.mem_write(0x1d400, b'\xff' * width)
-    machine.uc.mem_write(0x1e002, struct.pack('<9H', 0xd000, offset, rows, width,
+    machine.uc.mem_write(0x1fe02, struct.pack('<9H', 0xd000, offset, rows, width,
                                              0xd400, foreground, background, 1, 0))
     reads = []
     machine.uc.hook_add(UC_HOOK_MEM_READ,
@@ -62,7 +62,7 @@ def test_native_twelve_pixel_spans_merge_one_word(vesa_driver, shift, rows,
     machine.uc.mem_write(0xa0000, initial)
     machine.uc.mem_write(0x1d000, source)
     machine.uc.mem_write(0x1d400, masks)
-    machine.uc.mem_write(0x1e002, struct.pack('<9H', 0xd000, offset, rows, 2,
+    machine.uc.mem_write(0x1fe02, struct.pack('<9H', 0xd000, offset, rows, 2,
                                              0xd400, foreground, background, 1, 0))
     reads, instructions = [], []
     machine.uc.hook_add(UC_HOOK_MEM_READ,

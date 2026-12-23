@@ -141,7 +141,7 @@ def test_geometry_and_pixel_format_are_decoded_independently_of_console(layout_l
     assert layout_library.DecodeConsoleModeInfo(ctypes.byref(s),buf,0x200,0x321)==int(linear or planar)
 
 
-def test_linear_console_needs_a_physical_address_and_honors_vbe3_pitch(layout_library):
+def test_direct_console_needs_an_aperture_and_honors_vbe3_pitch(layout_library):
     info = bytearray(256)
     struct.pack_into('<HBBHHHHIHHHHBBBB', info, 0, 0x9b, 7, 0, 64, 64, 0xa000, 0, 0,
                      100, 1024, 768, 0x1008, 1, 16, 1, 6)
@@ -153,7 +153,13 @@ def test_linear_console_needs_a_physical_address_and_honors_vbe3_pitch(layout_li
     buf = ctypes.create_string_buffer(bytes(info))
     assert layout_library.DecodeVbeModeInfo(ctypes.byref(surface), buf, 0x300, 0x114) == 1
     assert surface.pitch == 2048 and surface.physical == 0
-    assert layout_library.DecodeConsoleModeInfo(ctypes.byref(surface), buf, 0x300, 0x114) == 0
+    # The 64 KiB window alone is enough; a mode with neither aperture is not.
+    assert layout_library.DecodeConsoleModeInfo(ctypes.byref(surface), buf, 0x300, 0x114) == 1
+    windowless = bytearray(info)
+    windowless[2] = 0
+    windowless[8:10] = b'\0\0'
+    assert layout_library.DecodeConsoleModeInfo(
+        ctypes.byref(surface), ctypes.create_string_buffer(bytes(windowless)), 0x300, 0x114) == 0
     struct.pack_into('<I', info, 40, 0xe0000000)
     buf = ctypes.create_string_buffer(bytes(info))
     assert layout_library.DecodeConsoleModeInfo(ctypes.byref(surface), buf, 0x300, 0x114) == 1
@@ -221,12 +227,13 @@ class Driver:
 
     def run(self,entry='int10_handler',limit=300000,**registers):
         near=entry not in ('int10_handler','int33_handler','int8_handler')
-        # Small-model near calls require SS=DS. The image fills the segment,
-        # so near calls grow down through the text shadow the way install does.
-        # Far handlers keep the caller's foreign stack. BIOS callbacks live
-        # in a separate segment.
+        # Small-model near calls require SS=DS. As in install, initialize
+        # borrows the text shadow; every later call may reuse the discarded
+        # INIT code at the top of the segment. Arguments therefore start at
+        # 1000:FE02 no matter how large the image is. Far handlers keep the
+        # caller's foreign stack. BIOS callbacks live in a separate segment.
         context=dict(CS=0x1000,DS=0x1000,SS=0x1000 if near else 0x8000,
-                     SP=(self.symbols['stack_bottom'] - 2) if near else 0xfe00,
+                     SP=(self.symbols['stack_bottom'] - 2) if entry=='initialize' else 0xfe00,
                      EFLAGS=0x202)
         context.update(registers)
         for name,value in context.items(): self.put(name,value)

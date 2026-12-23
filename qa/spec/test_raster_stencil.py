@@ -31,7 +31,7 @@ def test_native_stencil_preserves_edges_and_registers(vesa_driver, width, shift,
         masks[pixel // 8] |= 128 >> (pixel & 7)
     machine.uc.mem_write(0x1d000, source)
     machine.uc.mem_write(0x1d400, bytes(masks))
-    machine.uc.mem_write(0x1e002, struct.pack('<7H', 0xd000, offset, rows,
+    machine.uc.mem_write(0x1fe02, struct.pack('<7H', 0xd000, offset, rows,
                                              span, 0xd400, attribute, 16))
     registers = {name: 0xa1234567 + index for index, name in
                  enumerate(('EAX', 'EBX', 'ECX', 'EDX', 'ESI', 'EDI', 'EBP'))}

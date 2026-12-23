@@ -70,7 +70,7 @@ def test_scroll_preserves_partial_edges_and_crosses_banks(vesa_driver, shift, do
     machine.uc.hook_add(UC_HOOK_INSN, out, None, 1, 0, reg.UC_X86_INS_OUT)
     machine.uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, memory,
                         begin=0xa0000, end=0xaffff)
-    machine.uc.mem_write(0x1e002, struct.pack('<4H', first, last, count, down))
+    machine.uc.mem_write(0x1fe02, struct.pack('<4H', first, last, count, down))
     machine.run('raster_scroll', limit=10000000)
     assert machine.get('AX') == 1
     assert state['banks'] >= {0, 1}

@@ -102,7 +102,7 @@ def test_packed_cell_crosses_window_without_touching_neighbors(vesa_driver, widt
     memory = PlanarMemory(machine, original)
     source = bytes((i * 53 + 17) & 255 for i in range(height * pitch))
     machine.uc.mem_write(0x1d000, source)
-    machine.uc.mem_write(0x1e002, struct.pack('<5H', 0xd000, 0xa5, 0, pitch, source_bit))
+    machine.uc.mem_write(0x1fe02, struct.pack('<5H', 0xd000, 0xa5, 0, pitch, source_bit))
     machine.run('raster_packed_cell', limit=1000000)
     for plane in range(4):
         expected = bytearray(original[plane])
