@@ -61,22 +61,30 @@ class PhysicalKeyboard:
             self.t.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
             self.t.XTestFakeRelativeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
             self.t.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
-            r, w = os.pipe()
             self.log = (self.directory / 'xvfb.log').open('wb')
-            try:
-                self.xvfb = subprocess.Popen(['Xvfb', '-displayfd', str(w), '-screen', '0',
-                                              (f'{self.desktop_size[0]}x{self.desktop_size[1]}x24'
-                                               if self.screenshots else '800x600x24'),
-                                              '-nolisten', 'tcp'],
-                                             pass_fds=(w,), stdout=self.log, stderr=self.log)
-                os.close(w)
-                w = None
-                assert select.select([r], [], [], 5)[0], 'Xvfb did not start'
-                self.name = ':' + os.read(r, 32).decode().strip()
-            finally:
-                os.close(r)
-                if w is not None:
+            # Servers that start together can choose the same display number;
+            # the loser exits before or just after it reports that number.
+            for attempt in range(5):
+                r, w = os.pipe()
+                try:
+                    self.xvfb = subprocess.Popen(
+                        ['Xvfb', '-displayfd', str(w), '-screen', '0',
+                         (f'{self.desktop_size[0]}x{self.desktop_size[1]}x24'
+                          if self.screenshots else '800x600x24'),
+                         '-nolisten', 'tcp'],
+                        pass_fds=(w,), stdout=self.log, stderr=self.log)
                     os.close(w)
+                    w = None
+                    assert select.select([r], [], [], 5)[0], 'Xvfb did not start'
+                    self.name = ':' + os.read(r, 32).decode().strip()
+                finally:
+                    os.close(r)
+                    if w is not None:
+                        os.close(w)
+                try:
+                    self.xvfb.wait(0.2)
+                except subprocess.TimeoutExpired:
+                    break
             # displayfd can become readable before XOpenDisplay accepts a
             # connection when several isolated guests start at once.
             deadline = time.monotonic() + 2

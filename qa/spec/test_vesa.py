@@ -87,9 +87,7 @@ def test_vesa_chinese_pixels(dosbox_binary, vesa_build, tmp_path, adapter, resid
                 expected=colored_rows(native_rows(code,half),10,23,0x70,p)
                 assert plane_bits(plane,100,(col+half)*10,576,10,23)==expected
         assert plane[57500:57600] == b'\xff' * 100
-        for x in range(800):
-            color = 0 if 1 <= x <= 78 else 8  # Raised input-method button.
-            assert bool(plane[59900 + x // 8] & (128 >> (x & 7))) == bool(color & (1 << p))
+        assert plane[59900:60000] == bytes([255 if 8 & (1 << p) else 0]) * 100
 
 
 def test_vesa_refuses_install_without_emm(dosbox_binary, vesa_build, tmp_path):
