@@ -3,6 +3,9 @@
 ;	1997.2.20, 7.7, 9.11
 ;	1998.8.9
 
+E_LINES	EQU	4			;字符行在每个交错组的扫描线数
+E_ROW	EQU	E_LINES*80		;字符行字节数
+
         INCLUDE segments.inc
 SEG_A SEGMENT PARA PUBLIC 'CODE'
 		ASSUME CS:DGROUP, DS:DGROUP
@@ -379,88 +382,9 @@ L_0608:
 
 		JMP	L_RET
 
-;子程序:判滚动行数
-S_GDHS		PROC	NEAR
-		CMP	CH,24
-		JBE	L_HS1
-		MOV	CH,24
-L_HS1:
-		CMP	CL,79
-		JBE	L_HS2
-		MOV	CL,79
-L_HS2:
-		CMP	DH,24
-		JBE	L_HS3
-		MOV	DH,24
-L_HS3:
-		CMP	DL,79
-		JBE	L_HS4
-		MOV	DL,79
-L_HS4:
-		MOV	BL,AL			;滚动行数
-		OR	AL,AL			;=0?
-		JZ	L_HS5
-		PUSH	AX
-		MOV	AL,DH
-		SUB	AL,CH
-		INC	AL			;窗口行
-		CMP	AL,BL			;>=滚动行
-		POP	AX
-		JA	L_HS5
-		XOR	BL,BL
-L_HS5:
-		RET
-S_GDHS		ENDP
+INCLUDE SCROLWIN.INC
 
-;子程序:滚动范围
-S_GDFW		PROC	NEAR
-		SUB	DX,CX
-		ADD	DX,101H 		;DH=窗口行,DL=宽
-
-		PUSH	CS
-		POP	DS			;CS→DS
-		PUSH	CS
-		POP	ES			;CS→ES
-
-		PUSH	DX
-		PUSH	AX
-		MOV	CL,AL			;列
-		MOV	AL,AH			;行
-		CBW
-		MOV	DX,4*80 		;每行4*80字节
-		MUL	DX
-		XOR	CH,CH
-		ADD	AX,CX
-		MOV	D_SI,AX 		;起点在显示缓冲区地址
-		MOV	D_DI,AX
-		POP	AX
-		POP	DX
-
-		MOV	CL,AL			;列
-		MOV	AL,80
-		MUL	AH			;行*80
-		XOR	CH,CH
-		ADD	AX,CX			;+列
-		SHL	AX,1
-		ADD	AX,OFFSET D_XPQ
-		MOV	SI,AX			;虚屏区地址
-		MOV	DI,AX
-
-		PUSH	DX
-		MOV	AL,BL			;滚动行数
-		CBW
-		MOV	DX,4*80 		;每行4*80字节
-		MUL	DX
-		MOV	BP,AX			;滚动字节数
-		POP	DX
-
-		MOV	AL,80
-		MUL	BL			;滚动行
-		SHL	AX,1			;虚屏滚动区大小
-
-		XOR	CH,CH
-		RET
-S_GDFW		ENDP
+INCLUDE SCROLRNG.INC
 
 ;子程序:虚屏滚动一行
 S_XPGD		PROC	NEAR
@@ -1911,52 +1835,9 @@ L_S70:
 		JZ	L_S90
 		CALL	S_GETUMB		;分配UMB段
 		JZ	L_S100
-L_S90:
-		MOV	ES,DS:[2CH]
-		MOV	AH,49H			;清环境块
-		INT	21H
-		CALL	S_SETINT
-		JMP	L_S120
-L_S100:
-		MOV	AX,D_UMB
-		OR	AX,AX
-		JZ	L_S90
-		DEC	AX
-		MOV	ES,AX
-		MOV	DI,8
-		MOV	SI,OFFSET D_NAME
-		MOVSW				;向UMB文件控制块写入本模块名
-		MOVSW
-
-		MOV	ES,D_UMB		;段
-		XOR	SI,SI
-		MOV	DI,SI
-		MOV	CX,D_LEN0
-		REP	MOVSB			;拷贝本模块到UMB
-		PUSH	ES
-		POP	DS
-
-		CALL	S_SETINT
-
-		PUSH	CS
-		POP	DS
-		MOV	ES,DS:[2CH]
-		MOV	AH,49H			;清环境块
-		INT	21H
-		PUSH	CS
-		POP	ES
-		MOV	AH,49H			;清本模块
+INCLUDE VIDTSR.INC
 		INT	21H
 
-		MOV	AH,50H			;设置新PSP
-		MOV	BX,D_UMB
-		INT	21H
-L_S120:
-		MOV	DX,D_LEN		;本模块长度(节)
-		MOV	AX,3100H		;驻留
-		INT	21H
-
-D_XMS		DD	0			;XMS驱动地址
 D_NCFP		DW	0			;原内存分配策略
 D_UMB0		DW	0			;原UMB连接状态
 D_UMB		DW	0			;分配UMB段
@@ -1973,66 +1854,7 @@ S_GETUMB	PROC	NEAR
 		RET
 S_GETUMB	ENDP
 
-S_UMB		PROC	NEAR
-		MOV	AX,3000H		;取DOS版本号
-		INT	21H
-		CMP	AL,5			;判>5.0
-		JB	L_UMB3
-		MOV	AX,5800H		;取内存分配策略AX
-		INT	21H
-		JC	L_UMB3
-		MOV	D_NCFP,AX
-		MOV	AX,5802H		;取UMB连接状态AL
-		INT	21H
-		JC	L_UMB3
-		CBW
-		MOV	D_UMB0,AX
-
-		MOV	AX,5803H		;置UMB连接
-		MOV	BX,1			;=1连接
-		INT	21H
-		JC	L_UMB3
-		MOV	AX,5801H		;置内存分配策略
-		MOV	BX,41H			;最佳适合块
-		INT	21H
-		JC	L_UMB2
-		MOV	AH,48H			;分配内存
-		MOV	BX,D_LEN
-		INT	21H
-		JC	L_UMB1
-		MOV	D_UMB,AX		;分配块段
-		PUSH	ES
-		MOV	BX,AX
-		DEC	AX
-		MOV	ES,AX
-		MOV	ES:[1],BX		; owner is the relocated PSP
-		POP	ES
-L_UMB1:
-		MOV	AX,5801H		;恢复内存分配策略
-		MOV	BX,D_NCFP
-		INT	21H
-L_UMB2:
-		MOV	BX,D_UMB0
-		MOV	AX,5803H		;恢复UMB连接状态
-		INT	21H
-L_UMB3:
-		RET
-S_UMB		ENDP
-
-;子程序:取XMS驱动地址 ->D_XMS
-S_GETXMS	PROC	NEAR
-		MOV	AX,4300H		;取XMS安装状态
-		INT	2FH
-		CMP	AL,80H			;=80H:已安装
-		JNZ	L_GX1
-		MOV	AX,4310H		;取XMS驱动地址
-		INT	2FH
-		MOV	WORD PTR D_XMS,BX	;保存
-		MOV	WORD PTR D_XMS+2,ES
-		CMP	AL,AL			;返回ZF=1
-L_GX1:
-		RET
-S_GETXMS	ENDP
+INCLUDE UMB.INC
 
 S_SETINT	PROC	NEAR
 		MOV	DX,OFFSET INT_8

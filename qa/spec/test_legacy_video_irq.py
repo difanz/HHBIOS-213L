@@ -22,6 +22,9 @@ def legacy_video(request, assembler, source_dir, tmp_path_factory):
     name = request.param
     directory = tmp_path_factory.mktemp('video-irq-' + name)
     source = (source_dir / 'video' / (name + '.ASM')).read_bytes()
+    if name in ('CGA11', 'CGA16'):
+        body = source_dir / 'video/CGATEXT.INC'
+        source = source.replace(b'INCLUDE CGATEXT.INC', body.read_bytes())
     symbols = ['INT_10', 'D_INT10', 'D_INT16', 'IN_INT10', 'S_VIDEO_RETURN']
     if name in ('VGA', 'EGA', 'HGA'):
         symbols += ['INT_8', 'D_INT8', 'D_8', 'K_INT8', 'D_B800', 'D_XPQ',
