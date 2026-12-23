@@ -172,7 +172,7 @@ list; no assumption that a DOS VBE BIOS supplies widescreen or 4K modes.
 
 ## Memory and incremental implementation
 
-`vesa.c` has variable row count, page stride/count and BIOS font height, with
+`vesa_console.c` has variable row count, page stride/count and BIOS font height, with
 80 columns and a maximum of 50 rows. `vesa.asm` has an 8000-byte shadow and an
 8192-byte banked transfer buffer. Its 800x600
 fast path uses 16-bit offsets; `vesa_raster.c` handles larger planes with 32-bit

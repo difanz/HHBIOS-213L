@@ -25,11 +25,9 @@ while (($#)); do
     esac
 done
 [[ -n ${WATCOM:-} ]] || die 'Set WATCOM to the Open Watcom installation directory.'
-export PATH="$WATCOM/binl64:$WATCOM/binl:$PATH"
+source "$root/tools/watcom-env.sh"
+require_tools wcc wlib wlink
 export INCLUDE="$WATCOM/h"
-for tool in wcc wlib wlink; do
-    command -v "$tool" >/dev/null || die "Open Watcom tool not found: $tool"
-done
 if $fetch && [[ ! -d $source_dir ]]; then
     git clone --depth 1 --filter=blob:none --sparse \
         https://github.com/open-watcom/open-watcom-v2.git "$source_dir"
@@ -91,7 +89,7 @@ for name in font_file font_layout; do
     wcc "${flags[@]}" -fo="$work/$name.obj" "$root/src/common/$name.c"
     app_objects+=("$work/$name.obj")
 done
-wcc "${flags[@]}" -dVESA_HOST -fo="$work/vlayout.obj" "$root/src/video/vesa/vesa.c"
+wcc "${flags[@]}" -dVESA_HOST -fo="$work/vlayout.obj" "$root/src/video/vesa/vesa_mode.c"
 {
     printf '%s\n' 'system dos' 'option quiet' 'option stack=32768'
     printf "name '%s'\noption map='%s/setup.map'\n" "$output" "$work"

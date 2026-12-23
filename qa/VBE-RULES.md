@@ -1,7 +1,7 @@
 # VBE coexistence and rendering
 
 `VGA.COM` retains its 640x480 renderer. The independent `VESA.COM`, built from
-`vesa.c`, `vesa.asm` and `vesa_raster.c`/`.asm`, draws a planar 16-color console. Its mouse adapter is in `vesa_mouse.c`/`.asm`. Load one display
+`src/video/vesa/`, including `vesa.asm` and `vesa_raster.c`/`.asm`, draws a planar 16-color console. Its mouse adapter is in `vesa_mouse.c`/`.asm`. Load one display
 driver at a time, after a font reader and optionally CKBD. The logical screen
 starts at 80x25 cells. At the default 800x600 size, cells are 10x23 pixels and
 the input-method row starts at y=575.
@@ -314,7 +314,8 @@ mode restored. VGA memory mapping and ports remain the emulator's own.
 
 ## Rendering implementation and performance
 
-`vesa.c` owns mode discovery, geometry validation, BIOS policy and ownership.
+`vesa_mode.c` and `vesa_init.c` own mode discovery and geometry validation.
+`vesa_int10.c` owns BIOS policy; `vesa_console.c` owns the surface and painting.
 `vesa.asm` owns interrupt entry, VGA/bank access and the 800x600 planar fast path.
 `vesa_raster.c` owns bank-spanning drawing, viewport placement and integer scaling.
 `vesa_lfb.asm` owns direct-color stores. `vesa_font.c` and `vesa_font.asm` own

@@ -1,5 +1,6 @@
 # HHBIOS-213L — DOS .COM modules built with JWasm and Open Watcom C.
 # Legacy assembly sources are GB2312/GBK: do not convert them to UTF-8.
+# See src/README.md for the module layout.
 #
 # Requires a JWasm built with tools/jwasm-m510.patch applied
 # (Baron-von-Riedesel/JWasm, commit 7f6f32e). Stock -Zm is not enough.
@@ -22,6 +23,8 @@ COMS := $(addprefix $(BUILD)/,$(notdir $(ASMS:.ASM=.COM)))
 ASM_INCLUDES := $(addprefix -I,$(SOURCE_DIRS))
 VESA := $(SRC)/video/vesa
 COMMON_C := $(wildcard $(SRC)/common/*.[ch])
+# Every Open Watcom build shares these scripts.
+BUILD_SCRIPTS := tools/watcom-env.sh tools/source-tree.sh tools/cpu-target.sh
 PRINT_READERS := $(addprefix $(BUILD)/,READ24.COM READ32.COM READ40.COM)
 vpath %.ASM $(SOURCE_DIRS)
 
@@ -41,7 +44,7 @@ $(BUILD)/README: docs/README.DOS | $(BUILD)
 setup:
 	bash tools/build-setup.sh --output "$(BUILD)/SETUP.EXE"
 
-$(BUILD)/VESA.COM: $(wildcard $(VESA)/*) $(COMMON_C) $(INCS) tools/build-vesa.sh tools/source-tree.sh tools/cpu-target.sh $(BUILD)/.cpu-$(CPU) | $(BUILD)
+$(BUILD)/VESA.COM: $(wildcard $(VESA)/*) $(COMMON_C) $(INCS) tools/build-vesa.sh $(BUILD_SCRIPTS) $(BUILD)/.cpu-$(CPU) | $(BUILD)
 	JWASM="$(JWASM)" bash tools/build-vesa.sh "$@" "$(SRC)" "$(VESA_CPU)"
 
 # Changing CPU in an existing output directory must rebuild mixed modules.
@@ -51,9 +54,9 @@ $(BUILD)/.cpu-$(CPU): | $(BUILD)
 	touch $@
 
 variants:
-	$(MAKE) all CPU=8086 BUILD=$(BUILD)/8086
-	$(MAKE) all CPU=386 BUILD=$(BUILD)/386
-	$(MAKE) all CPU=586 BUILD=$(BUILD)/586
+	@set -e; for cpu in 8086 386 586; do \
+		$(MAKE) all CPU=$$cpu BUILD=$(BUILD)/$$cpu; \
+	done
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -68,12 +71,12 @@ $(BUILD)/%.COM: %.ASM $(INCS) | $(BUILD)
 	env -u JWASM "$(JWASM)" $(JWFLAGS) $(ASM_INCLUDES) -Fo$@ -Fw$(BUILD)/$*.err $<
 	rm -f $(BUILD)/$*.err
 
-$(addprefix $(BUILD)/,VGA.COM EGA.COM HGA.COM CKBD.COM): $(BUILD)/%.COM: %.ASM $(INCS) $(COMMON_C) tools/build-module.sh tools/source-tree.sh tools/cpu-target.sh $(BUILD)/.cpu-$(CPU) | $(BUILD)
+$(addprefix $(BUILD)/,VGA.COM EGA.COM HGA.COM CKBD.COM): $(BUILD)/%.COM: %.ASM $(INCS) $(COMMON_C) tools/build-module.sh $(BUILD_SCRIPTS) $(BUILD)/.cpu-$(CPU) | $(BUILD)
 	JWASM="$(JWASM)" bash tools/build-module.sh "$<" "$@" "$(SRC)" "$(CPU)"
 
 $(BUILD)/CKBD.COM: $(SRC)/input/pinyin.c $(SRC)/input/pinyin.h
 
-$(PRINT_READERS): $(SRC)/font/print_font.c $(SRC)/font/print_font.asm $(SRC)/font/bitmap.c $(SRC)/font/bitmap.h $(SRC)/common/font_file.c $(SRC)/common/font_file.h tools/build-print-reader.sh | $(BUILD)
+$(PRINT_READERS): $(SRC)/font/print_font.c $(SRC)/font/print_font.asm $(SRC)/font/bitmap.c $(SRC)/font/bitmap.h $(SRC)/common/font_file.c $(SRC)/common/font_file.h tools/build-print-reader.sh $(BUILD_SCRIPTS) | $(BUILD)
 	JWASM="$(JWASM)" bash tools/build-print-reader.sh "$(patsubst READ%.COM,%,$(@F))" "$@" "$(SRC)"
 
 # Confirm every assembly and mixed-language module produced a non-empty COM.

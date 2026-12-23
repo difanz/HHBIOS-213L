@@ -59,7 +59,7 @@ def setup_policy(tmp_path_factory,source_dir):
         str(source_dir/'setup/modules.c'),
         str(source_dir/'setup/font.c'), str(source_dir/'common/font_file.c'),
         str(source_dir/'common/font_layout.c'),
-        str(source_dir/'setup/display.c'), str(source_dir/'video/vesa/vesa.c'),
+        str(source_dir/'setup/display.c'), str(source_dir/'video/vesa/vesa_mode.c'),
         str(ROOT/'qa/harness/setup_host.cpp'),'-o',str(out)],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
     lib=C.CDLL(str(out))

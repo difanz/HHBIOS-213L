@@ -1,7 +1,7 @@
 /* HH Console 20: bounded glyph cache; XMS or EMS 4.0 owns the font payload.
  * File I/O and allocation occur only before display installation. */
-#include "vesa.h"
 #include "../../common/font_layout.h"
+#include "vesa.h"
 
 #define FONT_SLOTS 8434U
 #define FONT_MAP_BYTES (FONT_SLOTS * 4UL)
@@ -93,14 +93,25 @@ static void ClearBytes(void* buffer, u16 size) {
 }
 
 static void CopyBytes(void* destination, const void* source, u16 size);
-#pragma aux CopyBytes = "push es" "push ds" "pop es" "rep movsb" "pop es" \
-    parm [di] [si] [cx] modify [di si cx];
+#pragma aux CopyBytes = \
+    "push es"           \
+    "push ds"           \
+    "pop es"            \
+    "rep movsb"         \
+    "pop es" parm[di][si][cx] modify[di si cx];
 
 static u16 SameFontBytes(const u8* first, const u8* second);
 #pragma aux SameFontBytes = \
-    "push es" "push ds" "pop es" "mov cx,1024" "xor ax,ax" \
-    "repe cmpsd" "jne different" "inc ax" "different:" "pop es" \
-    parm [si] [di] value [ax] modify [si di cx];
+    "push es"               \
+    "push ds"               \
+    "pop es"                \
+    "mov cx,1024"           \
+    "xor ax,ax"             \
+    "repe cmpsd"            \
+    "jne different"         \
+    "inc ax"                \
+    "different:"            \
+    "pop es" parm[si][di] value[ax] modify[si di cx];
 
 static int TransferFontBytes(u32 offset, void* buffer, u16 size, u16 writing) {
   struct BiosRegisters bios_registers;
@@ -305,10 +316,9 @@ static u8* LoadGlyph(u16 code) {
       }
       record_index = ((u16*)cache)[slot - map_page];
       if (record_index >= record_count ||
-          !TransferFontBytes(
-              glyph_storage + FONT_MAP_BYTES +
-                  MultiplyWide(record_index, record_bytes),
-              glyph_data, record_bytes, 0)) {
+          !TransferFontBytes(glyph_storage + FONT_MAP_BYTES +
+                                 MultiplyWide(record_index, record_bytes),
+                             glyph_data, record_bytes, 0)) {
         font_fault = 1;
         return 0;
       }
@@ -419,8 +429,8 @@ void CALL font_draw_half(u16 code, u16 half, u16 attribute, u16 position) {
 
 /* HHBIOS's public 8x16 status-row bitmaps. */
 void CALL font_bitmap_draw(const u8* source, u16 attribute, u16 position) {
-  raster_packed_cell(ScaleBitmap(source, font_body_height), attribute,
-                     position, 3, 0);
+  raster_packed_cell(ScaleBitmap(source, font_body_height), attribute, position,
+                     3, 0);
 }
 
 /* Reuse the bank-switch scratch buffer to compare downloaded VGA font RAM
@@ -549,8 +559,8 @@ u16 CALL font_choose(u16 width, u16 height, u16 rows, u16 apply) {
   u16 best = 0xffff;
   u16 i;
   for (i = 0; i < font_count; ++i) {
-    if (BetterFont(&fonts[i], best == 0xffff ? 0 : &fonts[best],
-                    width, height, rows)) {
+    if (BetterFont(&fonts[i], best == 0xffff ? 0 : &fonts[best], width, height,
+                   rows)) {
       best = i;
     }
   }
@@ -683,15 +693,14 @@ static int ReadFontInfo(const char* name, struct FontCandidate* candidate) {
 }
 
 static void ConsiderFont(const struct FontCandidate* candidate,
-                          struct FontCandidate* best, u16 width, u16 height) {
+                         struct FontCandidate* best, u16 width, u16 height) {
   static const u16 rows[3] = {25, 43, 50};
   u16 i;
   if (!banked_text_allowed && candidate->info.format != 1) {
     return;
   }
   for (i = 0; i < 3; ++i) {
-    if (BetterFont(&candidate->info, &best[i].info,
-                    width, height, rows[i])) {
+    if (BetterFont(&candidate->info, &best[i].info, width, height, rows[i])) {
       best[i] = *candidate;
     }
   }
@@ -770,8 +779,8 @@ static u16 ChooseFiles(struct FontCandidate* files) {
   if (font_selected) {
     return ReadFontInfo(font_name, files) &&
            (banked_text_allowed || files[0].info.format == 1) &&
-           FitFont(&files[0].info, screen.width, screen.height,
-                    requested_rows, &layout);
+           FitFont(&files[0].info, screen.width, screen.height, requested_rows,
+                   &layout);
   }
   FindFonts(best, screen.width, screen.height);
   order[0] = requested_rows == 50 ? 2 : requested_rows == 43 ? 1 : 0;
@@ -781,7 +790,8 @@ static u16 ChooseFiles(struct FontCandidate* files) {
   /* A short surface may need a larger physical mode for 43/50 rows. Load
    * those strikes now too; SetTextRows uses the same two BIOS fallbacks. */
   for (i = 0; banked_text_allowed && i < 2 &&
-              (!best[1].info.width || !best[2].info.width); ++i) {
+              (!best[1].info.width || !best[2].info.width);
+       ++i) {
     ClearBytes(&regs, sizeof(regs));
     ClearBytes(info, sizeof(info));
     regs.ax = 0x4f01;
@@ -842,8 +852,7 @@ static int LoadFontFile(const struct FontCandidate* candidate,
       !DecodeFontFile(text_transfer, &info) ||
       info.format != candidate->info.format ||
       info.width != candidate->info.width ||
-      info.height != candidate->info.height ||
-      info.payload_bytes != length) {
+      info.height != candidate->info.height || info.payload_bytes != length) {
     goto done;
   }
   for (offset = 0; offset < length; offset += count) {

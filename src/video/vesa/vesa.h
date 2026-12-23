@@ -70,6 +70,8 @@ struct BiosRegisters {
 };
 #pragma pack(pop)
 
+u16 ReadLittleEndianWord(const u8* bytes);
+int DirectConsole(const struct VbeSurface* surface);
 int DecodeVbeModeInfo(struct VbeSurface* out, const u8* info, u16 version,
                       u16 mode);
 int DecodeConsoleModeInfo(struct VbeSurface* out, const u8* info, u16 version,
@@ -112,12 +114,14 @@ extern u32 CALL plane_bytes;
 extern u8 CALL linear_color;
 extern u32 CALL lfb_bytes;
 extern u16 CALL mapped_block;
+extern u8 CALL mode_selected; /* an explicit /M was given */
 extern u8 CALL banked_text_allowed;
 extern u8 CALL active;
 extern u8 CALL busy;
 extern u8 CALL policy;
 extern u8 CALL hanzi;
 extern u8 CALL traditional;
+extern u8 CALL direct;
 extern u16 CALL shadow[TEXT_COLS * MAX_TEXT_ROWS];
 extern u16 CALL frame_alias_offset;
 void CALL font_seed(void);

@@ -26,30 +26,11 @@ for extra in "$@"; do
     extras+=("$ROOT/$extra")
 done
 
-if [[ -n "${WATCOM:-}" ]]; then
-    if [[ -d "$WATCOM/binl" ]]; then
-        PATH="$WATCOM/binl:${PATH:-}"
-    fi
-    if [[ -d "$WATCOM/binl64" ]]; then
-        PATH="$WATCOM/binl64:${PATH:-}"
-    fi
-    export PATH
-    if [[ -d "$WATCOM/h" ]]; then
-        INCLUDE="$WATCOM/h"
-        export INCLUDE
-    fi
-    if [[ -z "${EDPATH:-}" && -d "$WATCOM/eddat" ]]; then
-        EDPATH="$WATCOM/eddat"
-        export EDPATH
-    fi
-fi
-
-if ! command -v wcl >/dev/null 2>&1; then
-    echo "watcom: wcl not found." >&2
-    echo "Install the Open Watcom v2 Linux x64 C compiler, then:" >&2
-    echo "  export WATCOM=<prefix>" >&2
-    echo "  . \"\$WATCOM/owsetenv.sh\"" >&2
-    exit 1
+root=$ROOT
+source "$ROOT/tools/watcom-env.sh"
+require_tools wcl wcc
+if [[ -n ${WATCOM:-} ]]; then
+    export INCLUDE="$WATCOM/h" EDPATH="${EDPATH:-$WATCOM/eddat}"
 fi
 
 mkdir -p "$(dirname "$out")"
