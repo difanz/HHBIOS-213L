@@ -75,8 +75,16 @@ class PhysicalKeyboard:
                         pass_fds=(w,), stdout=self.log, stderr=self.log)
                     os.close(w)
                     w = None
-                    assert select.select([r], [], [], 5)[0], 'Xvfb did not start'
-                    self.name = ':' + os.read(r, 32).decode().strip()
+                    # The number and its newline are separate writes. Closing
+                    # the pipe between them is fatal to the server.
+                    number = b''
+                    while not number.endswith(b'\n'):
+                        assert select.select([r], [], [], 5)[0], 'Xvfb did not start'
+                        part = os.read(r, 32)
+                        if not part:
+                            break
+                        number += part
+                    self.name = ':' + number.decode().strip()
                 finally:
                     os.close(r)
                     if w is not None:
