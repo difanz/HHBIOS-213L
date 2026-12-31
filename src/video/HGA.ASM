@@ -429,7 +429,7 @@ L_GD3:
 		MOV	DS,D_B800
 		SUB	SI,OFFSET D_XPQ
 		SUB	DI,OFFSET D_XPQ
-		MOV	CL,AL
+		MOV	CL,DL			;写屏区可能已被直接改写,不能只比较虚屏区
 		REP	MOVSW			;写屏区滚动
 L_GD3A:
 		MOV	DS,CS:D_A000		;显示缓冲区段

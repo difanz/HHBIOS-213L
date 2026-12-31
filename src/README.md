@@ -39,6 +39,7 @@
 | `video/SCROLWIN.INC` | CGA, EGA, HGA, VGA | |
 | `video/SCROLRNG.INC` | EGA, HGA, VGA | `E_ROW` |
 | `video/SCROLPLN.INC` | EGA, VGA | `E_LINES` |
+| `video/SCROLDEF.INC` | VGA | `SC_DEFER` |
 | `video/GLYPHPLN.INC` | EGA, VGA | `E_LINES` |
 | `video/VIDTSR.INC` | EGA, HGA, VGA | `D_LEN0` |
 | `printer/KINSOKU.INC`, `PAGESET.INC` | PRNT, PRTH | |
@@ -66,6 +67,22 @@ pixels. A new function that paints must be in its masks. A new rule in
 `frame.inc`, and any byte that can get a nonzero answer from `TextIsFrame` must
 pass the test at the top of `S_CORNER`. `qa/spec/test_legacy_refresh.py`
 compares this with a machine that has all marks set before every tick.
+
+VGA.COM also merges scrolls (`SCROLDEF.INC`). The first scroll after a quiet
+refresh period moves the pixels at once. Until the next refresh, further ones
+move the B800 text and count lines in `D_SCN`; the refresh moves the pixels once
+and paints what differs. While `D_SCN` is not zero, the shadow page describes the
+pixels and not the text, so:
+
+- read text from B800, as AH=08h does, not from `D_XPQ`;
+- a new INT 10h function that paints, or that gives access to pixels or to the
+  shadow, must not be exempt in `S_SCSYNC`;
+- output directly followed by `CLI`/`HLT` can stay unpainted, as with VESA.COM.
+  Setting AH=14h AL=0Dh BH=1 refreshes on every tick instead of every second one.
+
+Moving the CRTC start address would avoid the copy. It is not used: the screen
+shares its 64 KB with the text pages, and the 14 rows of room before it are text
+pages 1 to 5.
 
 Policy belongs in C, as in `frame.c`. The row loops that write glyphs stay in
 assembly: `wcc -0` needs two far pointers there and reloads ES twice per scan

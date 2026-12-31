@@ -82,6 +82,15 @@ class Screen(LegacyVideo):
             uc.mem_write(0x70000, hanzi_glyph(self.get('DX')))
             self.put('DX', 0x7000)
             return
+        if number == 0x10:
+            # Teletype output is built from nested calls to the same driver.
+            stack = (self.get('SP')-6) & 0xffff
+            uc.mem_write(self.get('SS')*16+stack, struct.pack(
+                '<3H', self.get('IP'), self.get('CS'), self.get('EFLAGS') & 0xffff))
+            for name, value in dict(SP=stack, EFLAGS=self.get('EFLAGS') & ~0x300,
+                                    CS=0x1000, IP=self.symbols['INT_10']).items():
+                self.put(name, value)
+            return
         super().interrupt(uc, number, user)
 
     def call(self, **registers):

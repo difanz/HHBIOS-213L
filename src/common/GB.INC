@@ -14,6 +14,10 @@ S_DQGB		ENDP
 
 ;子程序:光标管理
 S_GB		PROC	NEAR
+	IFDEF SC_DEFER
+		CMP	CS:D_SCN,0		;象点还没有滚动
+		JNZ	L_GB2
+	ENDIF
 		TEST	BYTE PTR CS:[101H],1	;光标开?
 		JZ	L_GB2
 		PUSH	AX
