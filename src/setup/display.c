@@ -64,7 +64,7 @@ const DisplayMode* FindDisplayMode(const MachineCapabilities* machine,
 }
 
 static void RecordBiosMode(MachineCapabilities* machine, unsigned number,
-                          const unsigned char* info, unsigned status) {
+                           const unsigned char* info, unsigned status) {
   unsigned i;
   BiosDisplayMode mode;
   for (i = 0; i < machine->bios_mode_count; ++i) {
@@ -115,10 +115,11 @@ void AddDisplayMode(MachineCapabilities* machine, unsigned number,
   }
   if (!DecodeConsoleModeInfo(&surface, info, machine->vbe_version, number)) {
     unsigned attributes = ReadWord(info);
-    unsigned status = !(attributes & 1) ? kModeUnavailable
+    unsigned status = !(attributes & 1)      ? kModeUnavailable
                       : !(attributes & 0x10) ? kModeText
                       : info[25] != 4 || info[24] != 4 || info[27] != 3
-                          ? kModeFormat : kModeLayout;
+                          ? kModeFormat
+                          : kModeLayout;
     RecordBiosMode(machine, number, info, status);
     return;
   }

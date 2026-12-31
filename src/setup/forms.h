@@ -46,8 +46,8 @@ void AddParagraph(Form* form, unsigned row, unsigned col, unsigned width,
                   const char* text);
 void AddButton(Form* form, unsigned row, unsigned col, unsigned width,
                const char* label, ui_event event, int default_button);
-void AddRadio(Form* form, unsigned row, const char* label,
-              a_radio_group* group, unsigned value);
+void AddRadio(Form* form, unsigned row, const char* label, a_radio_group* group,
+              unsigned value);
 void AddCheck(Form* form, unsigned row, const char* label, int checked);
 void AddDialogButtons(Form* form, unsigned row);
 ui_event RunForm(Form* form, const char* title, unsigned rows, unsigned cols,

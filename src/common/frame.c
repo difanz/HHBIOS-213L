@@ -58,8 +58,8 @@ static TextByte Corner(TextByte ch) {
 }
 
 static int IsVertical(TextByte ch) {
-  return ch == 0x18 || ch == 0x19 || ch == 0x1e || ch == 0x1f ||
-         ch == 0xb3 || ch == 0xba || ch == 0x14 || ch == 0x15;
+  return ch == 0x18 || ch == 0x19 || ch == 0x1e || ch == 0x1f || ch == 0xb3 ||
+         ch == 0xba || ch == 0x14 || ch == 0x15;
 }
 
 static int HasVertical(const TextWord TEXT_FAR* cell, TextWord row,
@@ -72,7 +72,7 @@ static int HasVertical(const TextWord TEXT_FAR* cell, TextWord row,
 
 static int IsHorizontal(TextByte ch, TextWord weight) {
   return weight == 1 ? ch == 0xc4 || ch == 0x12
-                    : weight == 2 && (ch == 0xcd || ch == 0x95);
+                     : weight == 2 && (ch == 0xcd || ch == 0x95);
 }
 
 /* A raw corner or junction cannot anchor a rail from its vertical bits
@@ -111,21 +111,21 @@ static int IsDirectoryBranch(const TextWord TEXT_FAR* cell, TextWord column,
     --column;
     ch = (TextByte)*cell;
   }
-  if (column > 75 || (ch != 0xc0 && ch != 0xc3 &&
-                      ch != 0x8a && ch != 0x8d) || !IsTreeNode(cell)) {
+  if (column > 75 || (ch != 0xc0 && ch != 0xc3 && ch != 0x8a && ch != 0x8d) ||
+      !IsTreeNode(cell)) {
     return 0;
   }
   neighbor = cell;
   while (above--) {
     neighbor -= 80;
     ch = (TextByte)*neighbor;
-    if (column && (ch == '+' || ch == '-') &&
-        (TextByte)neighbor[-1] == '[' && (TextByte)neighbor[1] == ']') {
+    if (column && (ch == '+' || ch == '-') && (TextByte)neighbor[-1] == '[' &&
+        (TextByte)neighbor[1] == ']') {
       return 1;
     }
     /* PC Tools indents a child under '['; DOS Shell uses its center. */
-    if (ch == '[' && ((TextByte)neighbor[1] == '+' ||
-                     (TextByte)neighbor[1] == '-') &&
+    if (ch == '[' &&
+        ((TextByte)neighbor[1] == '+' || (TextByte)neighbor[1] == '-') &&
         (TextByte)neighbor[2] == ']') {
       return 1;
     }

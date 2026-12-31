@@ -12,8 +12,8 @@ int FitFont(const FontFileInfo* font, unsigned short width,
   unsigned short body;
   unsigned short scale;
   unsigned short cell_height;
-  if (!font || font->width < 8 || font->width > 24 ||
-      font->height < 16 || font->height > 64 || !rows || rows > 50) {
+  if (!font || font->width < 8 || font->width > 24 || font->height < 16 ||
+      font->height > 64 || !rows || rows > 50) {
     return 0;
   }
   body = font->format == 1 ? 20 : font->height;

@@ -83,9 +83,8 @@ static bool InventoryText(const char** data, unsigned item, char* out,
     } else {
       sprintf(colors, "%u bpp", mode->bits_per_pixel);
     }
-    snprintf(out, capacity, "%4u x %-4u  %-13s %s", mode->width,
-             mode->height, colors,
-             ModeIssue(inventory->machine, inventory->files, mode));
+    snprintf(out, capacity, "%4u x %-4u  %-13s %s", mode->width, mode->height,
+             colors, ModeIssue(inventory->machine, inventory->files, mode));
   }
   return true;
 }
@@ -116,8 +115,8 @@ static void ShowModeInventory(const MachineCapabilities* machine,
   inventory.files = files;
   inventory.list.data = (const char**)&inventory;
   inventory.list.get = InventoryText;
-  sprintf(heading, LocalizedText("BIOS display modes: %u%s",
-                                "显卡提供的全部模式：%u%s"),
+  sprintf(heading,
+          LocalizedText("BIOS display modes: %u%s", "显卡提供的全部模式：%u%s"),
           machine->bios_mode_count, machine->display_truncated ? "+" : "");
   AddParagraph(&inventory.form, 1, 2, 68, heading);
   if (machine->bios_mode_count) {
@@ -129,12 +128,12 @@ static void ShowModeInventory(const MachineCapabilities* machine,
   }
   inventory.detail_field = inventory.form.field_count;
   for (unsigned i = 0; i < 2; ++i) {
-    AddField(&inventory.form, 13 + i, 2, 1, 68, FLD_TEXT,
-             inventory.detail[i]);
+    AddField(&inventory.form, 13 + i, 2, 1, 68, FLD_TEXT, inventory.detail[i]);
   }
-  AddParagraph(&inventory.form, 16, 2, 68,
-               LocalizedText("Up/Down: select   PgUp/PgDn: page   Home/End: first/last",
-                             "方向键选择  PgUp/PgDn 翻页  Home/End 首项／末项"));
+  AddParagraph(
+      &inventory.form, 16, 2, 68,
+      LocalizedText("Up/Down: select   PgUp/PgDn: page   Home/End: first/last",
+                    "方向键选择  PgUp/PgDn 翻页  Home/End 首项／末项"));
   AddButton(&inventory.form, 18, 27, 18, LocalizedText("&Back", "返回 (&B)"),
             kCmdCancel, 1);
   inventory.form.changed = InventoryChanged;
@@ -153,13 +152,14 @@ static bool VideoText(const char** data, unsigned item, char* out,
   if (capacity) {
     const DisplayMode* mode = video->items[item].mode;
     if (mode) {
-      snprintf(out, capacity, LocalizedText("%u x %u  16 colors%s",
-                                          "%u x %u  16 色%s"),
+      snprintf(out, capacity,
+               LocalizedText("%u x %u  16 colors%s", "%u x %u  16 色%s"),
                mode->width, mode->height,
                video->machine->edid_status == kEdidPreferred &&
                        mode->width == video->machine->preferred_width &&
                        mode->height == video->machine->preferred_height
-                   ? " *" : "");
+                   ? " *"
+                   : "");
     } else {
       snprintf(out, capacity, "%s", kVideoNames[video->items[item].driver]);
     }
@@ -175,10 +175,12 @@ static bool RowsText(const char** data, unsigned item, char* out,
   }
   if (capacity) {
     if (video->height_count) {
-      snprintf(out, capacity, LocalizedText("80 columns x %u rows", "80 列 x %u 行"),
+      snprintf(out, capacity,
+               LocalizedText("80 columns x %u rows", "80 列 x %u 行"),
                video->heights[item]);
     } else {
-      snprintf(out, capacity, "%s", LocalizedText("No matching font", "没有合适的字库"));
+      snprintf(out, capacity, "%s",
+               LocalizedText("No matching font", "没有合适的字库"));
     }
   }
   return true;
@@ -218,15 +220,21 @@ static void VideoChanged(a_dialog* dialog, void* data) {
                           "自动选择字号：每格 %u x %u 像素"),
             font->info.width, font->info.height);
   } else if (item->mode) {
-    strcpy(video->detail[0], LocalizedText("Install a matching display font to use this resolution.",
-                                         "请安装合适的显示字库，再使用此分辨率。"));
+    strcpy(
+        video->detail[0],
+        LocalizedText("Install a matching display font to use this resolution.",
+                      "请安装合适的显示字库，再使用此分辨率。"));
   }
-  strcpy(video->detail[1], LocalizedText("The input-method status bar has its own row.",
-                                       "输入法状态栏单独占一行，不占用程序的文本行。"));
-  sprintf(video->detail[2], LocalizedText("Resolution %u of %u%s", "第 %u / %u 项%s"),
-          video->video.choice + 1, video->count,
-          video->machine->display_truncated
-              ? LocalizedText(" (BIOS list limit reached)", "（BIOS 列表达到上限）") : "");
+  strcpy(video->detail[1],
+         LocalizedText("The input-method status bar has its own row.",
+                       "输入法状态栏单独占一行，不占用程序的文本行。"));
+  sprintf(
+      video->detail[2],
+      LocalizedText("Resolution %u of %u%s", "第 %u / %u 项%s"),
+      video->video.choice + 1, video->count,
+      video->machine->display_truncated
+          ? LocalizedText(" (BIOS list limit reached)", "（BIOS 列表达到上限）")
+          : "");
   if (dialog) {
     for (unsigned i = 0; i < 3; ++i) {
       uiprintfield(dialog, &video->form.fields[video->detail_field + i]);
@@ -235,7 +243,7 @@ static void VideoChanged(a_dialog* dialog, void* data) {
 }
 
 static void AddVideoItem(VideoDialog* video, unsigned driver,
-                          const DisplayMode* mode) {
+                         const DisplayMode* mode) {
   VideoItem* item = &video->items[video->count];
   item->driver = driver;
   item->mode = mode;
@@ -287,7 +295,7 @@ void ShowVideoOptions(const MachineCapabilities* machine,
   }
   if (!video.count) {
     ShowMessage(LocalizedText("No supported display adapter was detected.",
-                               "未检测到支持的显示适配器。"));
+                              "未检测到支持的显示适配器。"));
     return;
   }
   video.video.data = (const char**)&video;
@@ -298,30 +306,37 @@ void ShowVideoOptions(const MachineCapabilities* machine,
     Form* form = &video.form;
     memset(form, 0, sizeof(*form));
     AddParagraph(form, 1, 2, 33, LocalizedText("Resolution", "显示分辨率"));
-    AddParagraph(form, 1, 40, 30, LocalizedText("Text layout", "文本列数与行数"));
+    AddParagraph(form, 1, 40, 30,
+                 LocalizedText("Text layout", "文本列数与行数"));
     AddField(form, 3, 2, 8, 33, FLD_LISTBOX, &video.video);
     AddField(form, 3, 40, 3, 30, FLD_LISTBOX, &video.rows);
     if (machine->edid_status == kEdidPreferred) {
       char preferred[72];
-      sprintf(preferred, LocalizedText("* Screen preferred: %u x %u",
-                                      "* 屏幕首选：%u x %u"),
-              machine->preferred_width, machine->preferred_height);
+      sprintf(
+          preferred,
+          LocalizedText("* Screen preferred: %u x %u", "* 屏幕首选：%u x %u"),
+          machine->preferred_width, machine->preferred_height);
       AddParagraph(form, 12, 2, 68, preferred);
     }
     video.detail_field = form->field_count;
     for (unsigned i = 0; i < 3; ++i) {
       AddField(form, 13 + i, 2, 1, 68, FLD_TEXT, video.detail[i]);
     }
-    AddParagraph(form, 16, 2, 68,
-                 LocalizedText("Up/Down: select   PgUp/PgDn: page   Tab: switch list",
-                               "方向键选择  PgUp/PgDn 翻页  Tab 切换列表"));
-    AddButton(form, 18, 3, 18, LocalizedText("&OK", "确定 (&O)"), kCmdAccept, 1);
-    AddButton(form, 18, 26, 18, LocalizedText("&Cancel", "取消 (&C)"), kCmdCancel, 0);
-    AddButton(form, 18, 49, 21, LocalizedText("&All modes", "全部模式 (&A)"), kCmdProbe, 0);
+    AddParagraph(
+        form, 16, 2, 68,
+        LocalizedText("Up/Down: select   PgUp/PgDn: page   Tab: switch list",
+                      "方向键选择  PgUp/PgDn 翻页  Tab 切换列表"));
+    AddButton(form, 18, 3, 18, LocalizedText("&OK", "确定 (&O)"), kCmdAccept,
+              1);
+    AddButton(form, 18, 26, 18, LocalizedText("&Cancel", "取消 (&C)"),
+              kCmdCancel, 0);
+    AddButton(form, 18, 49, 21, LocalizedText("&All modes", "全部模式 (&A)"),
+              kCmdProbe, 0);
     form->changed = VideoChanged;
     form->change_data = &video;
     VideoChanged(NULL, &video);
-    ui_event event = RunForm(form, LocalizedText("Display", "显示设置"), 20, 74, 0);
+    ui_event event =
+        RunForm(form, LocalizedText("Display", "显示设置"), 20, 74, 0);
     if (event == kCmdProbe) {
       ShowModeInventory(machine, files);
     } else if (event == kCmdAccept) {

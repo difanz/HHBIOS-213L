@@ -1,28 +1,40 @@
 /* Persistent keyboard, display and module choices from the 2.13L format. */
-#include <string.h>
-#include <stdlib.h>
 #include <conio.h>
 #include <dos.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "forms.h"
 
 static const char* FunctionName(unsigned function) {
   static const char* const english[kFunctionKeyCount] = {
-      "Chinese / native display", "GB2312 code input", "Shouwei input",
-      "Pinyin input", "Shuangpin input", "Full-width input", "English input",
-      "Wubi input", "Telegraph input", "Character selection", "Help",
-      "System menu", "Define Shuangpin phrase", "Printer settings"};
+      "Chinese / native display",
+      "GB2312 code input",
+      "Shouwei input",
+      "Pinyin input",
+      "Shuangpin input",
+      "Full-width input",
+      "English input",
+      "Wubi input",
+      "Telegraph input",
+      "Character selection",
+      "Help",
+      "System menu",
+      "Define Shuangpin phrase",
+      "Printer settings"};
   static const char* const chinese[kFunctionKeyCount] = {
-      "中西文显示切换", "区位码输入", "首尾码输入", "拼音输入", "双拼输入",
-      "纯中文输入", "英文输入", "五笔字型输入", "电报码输入", "预选字输入",
-      "联机帮助", "系统控制菜单", "定义双拼词组", "打印参数"};
+      "中西文显示切换", "区位码输入", "首尾码输入", "拼音输入",
+      "双拼输入",       "纯中文输入", "英文输入",   "五笔字型输入",
+      "电报码输入",     "预选字输入", "联机帮助",   "系统控制菜单",
+      "定义双拼词组",   "打印参数"};
   return LocalizedText(english[function], chinese[function]);
 }
 
 static void ChangeBinding(IniSettings* settings, unsigned function) {
   if (settings->value[kIniGreatWall] == 'Y' && function >= 1 && function <= 6) {
-    ShowMessage(LocalizedText("Turn off Great Wall keyboard to change this key.",
-                               "请先关闭仿长城键盘，再修改此功能键。"));
+    ShowMessage(
+        LocalizedText("Turn off Great Wall keyboard to change this key.",
+                      "请先关闭仿长城键盘，再修改此功能键。"));
     return;
   }
   Form form = {0};
@@ -52,7 +64,7 @@ static void ChangeBinding(IniSettings* settings, unsigned function) {
   if (RunForm(&form, FunctionName(function), 17, 56, 0) == kCmdAccept &&
       !AssignFunctionKey(settings, function, codes[list.choice])) {
     ShowMessage(LocalizedText("This key is assigned to another function.",
-                               "此键已分配给其他功能。"));
+                              "此键已分配给其他功能。"));
   }
 }
 
@@ -77,8 +89,8 @@ static void ShowBindings(IniSettings* settings) {
     AddButton(&form, 16, 24, 22, LocalizedText("&Edit", "修改 (&E)"),
               kCmdChange, 0);
     AddDialogButtons(&form, 19);
-    ui_event event = RunForm(&form, LocalizedText("Function keys", "功能键配置"),
-                             21, 70, 0);
+    ui_event event =
+        RunForm(&form, LocalizedText("Function keys", "功能键配置"), 21, 70, 0);
     if (event == kCmdAccept) {
       *settings = trial;
       return;
@@ -97,38 +109,44 @@ void ShowKeyboardOptions(IniSettings* settings) {
     Form form = {0};
     a_list phrases = {0};
     a_radio_group toggle = {0};
-    static const char* const sizes[] = {
-        "0 KiB", "1 KiB", "2 KiB", "3 KiB", "4 KiB", "5 KiB",
-        "6 KiB", "7 KiB", "8 KiB", "9 KiB", NULL};
+    static const char* const sizes[] = {"0 KiB", "1 KiB", "2 KiB", "3 KiB",
+                                        "4 KiB", "5 KiB", "6 KiB", "7 KiB",
+                                        "8 KiB", "9 KiB", NULL};
     int great_wall = trial.value[kIniGreatWall] == 'Y';
     phrases.data = (void*)sizes;
-    phrases.choice = trial.value[kIniPhraseKb] >= '0' &&
-                              trial.value[kIniPhraseKb] <= '9'
-                          ? trial.value[kIniPhraseKb] - '0' : 0;
+    phrases.choice =
+        trial.value[kIniPhraseKb] >= '0' && trial.value[kIniPhraseKb] <= '9'
+            ? trial.value[kIniPhraseKb] - '0'
+            : 0;
     toggle.value = toggle.def = trial.value[kIniShift];
     AddCheck(&form, 1, LocalizedText("&Great Wall keyboard", "仿长城键盘 (&G)"),
-              great_wall);
+             great_wall);
     AddParagraph(&form, 3, 2, 55,
                  LocalizedText("Shuangpin phrase space (0 disables):",
                                "双拼词组扩展区（0 为不安装）："));
     AddField(&form, 5, 2, 3, 22, FLD_LISTBOX, &phrases);
-    AddParagraph(&form, 9, 2, 55,
-                 LocalizedText("Keyboard enable / disable key:", "系统功能开关键："));
-    AddRadio(&form, 10, LocalizedText("&Right Shift", "右 Shift (&R)"), &toggle, 1);
-    AddRadio(&form, 11, LocalizedText("&Left Shift", "左 Shift (&L)"), &toggle, 2);
+    AddParagraph(
+        &form, 9, 2, 55,
+        LocalizedText("Keyboard enable / disable key:", "系统功能开关键："));
+    AddRadio(&form, 10, LocalizedText("&Right Shift", "右 Shift (&R)"), &toggle,
+             1);
+    AddRadio(&form, 11, LocalizedText("&Left Shift", "左 Shift (&L)"), &toggle,
+             2);
     AddRadio(&form, 12, "&Scroll Lock", &toggle, 16);
     AddButton(&form, 14, 17, 26,
-              LocalizedText("&Function keys", "功能键配置 (&F)"), kCmdBindings, 0);
+              LocalizedText("&Function keys", "功能键配置 (&F)"), kCmdBindings,
+              0);
     AddDialogButtons(&form, 17);
-    ui_event event = RunForm(&form, LocalizedText("Keyboard", "键盘设置"),
-                             19, 60, 0);
+    ui_event event =
+        RunForm(&form, LocalizedText("Keyboard", "键盘设置"), 19, 60, 0);
     if (event != kCmdAccept && event != kCmdBindings) {
       return;
     }
     if (great_wall != !!form.checks[0].val &&
         !SetGreatWallMode(&trial, form.checks[0].val != 0)) {
-      ShowMessage(LocalizedText("The keyboard mapping conflicts with a function key.",
-                                 "键盘布局与现有功能键冲突。"));
+      ShowMessage(
+          LocalizedText("The keyboard mapping conflicts with a function key.",
+                        "键盘布局与现有功能键冲突。"));
       continue;
     }
     trial.value[kIniShift] = (unsigned char)toggle.value;
@@ -143,12 +161,12 @@ void ShowKeyboardOptions(IniSettings* settings) {
 
 static const char* ColorName(unsigned color) {
   static const char* const english[] = {
-      "Black", "Blue", "Green", "Cyan", "Red", "Magenta",
-      "Brown", "Light gray", "Dark gray", "Bright blue",
-      "Bright green", "Bright cyan", "Bright red", "Bright magenta",
-      "Yellow", "White"};
+      "Black",      "Blue",           "Green",        "Cyan",
+      "Red",        "Magenta",        "Brown",        "Light gray",
+      "Dark gray",  "Bright blue",    "Bright green", "Bright cyan",
+      "Bright red", "Bright magenta", "Yellow",       "White"};
   static const char* const chinese[] = {
-      "黑", "蓝", "绿", "青", "红", "紫", "棕", "浅灰",
+      "黑",   "蓝",   "绿",   "青",   "红",   "紫",   "棕", "浅灰",
       "深灰", "亮蓝", "亮绿", "亮青", "亮红", "亮紫", "黄", "白"};
   return LocalizedText(english[color], chinese[color]);
 }
@@ -224,9 +242,9 @@ static void ColorChanged(a_dialog* dialog, void* data) {
       PaintColor(dialog->vs, i + 2, 30, 3, i);
     }
   }
-  PaintColorPreview(dialog, 19, 2, 54,
-                    (colors->background.choice << 4) |
-                        colors->foreground.choice);
+  PaintColorPreview(
+      dialog, 19, 2, 54,
+      (colors->background.choice << 4) | colors->foreground.choice);
 }
 
 static unsigned SelectColor(unsigned attribute) {
@@ -248,8 +266,8 @@ static unsigned SelectColor(unsigned attribute) {
   form.changed = ColorChanged;
   form.change_data = &selection;
   unsigned blink = SetColorBlink(0);
-  ui_event event = RunForm(&form, LocalizedText("Status color", "提示行颜色"),
-                           23, 60, 0);
+  ui_event event =
+      RunForm(&form, LocalizedText("Status color", "提示行颜色"), 23, 60, 0);
   SetColorBlink(blink);
   if (event == kCmdAccept) {
     return (selection.background.choice << 4) | selection.foreground.choice;
@@ -272,11 +290,12 @@ static void ShowColors(IniSettings* settings) {
   IniSettings trial = *settings;
   unsigned selected = 0;
   static const char* const english[] = {
-      "Candidates: characters / phrase numbers", "Candidates: phrases / character numbers",
+      "Candidates: characters / phrase numbers",
+      "Candidates: phrases / character numbers",
       "Menu selection / graphics title", "Input method title: text mode"};
-  static const char* const chinese[] = {
-      "候选字、词序号", "候选词、字序号", "菜单选中项、图形方式标题",
-      "输入法标题（文本方式）"};
+  static const char* const chinese[] = {"候选字、词序号", "候选词、字序号",
+                                        "菜单选中项、图形方式标题",
+                                        "输入法标题（文本方式）"};
   for (;;) {
     Form form = {0};
     StatusColors colors = {0};
@@ -289,13 +308,14 @@ static void ShowColors(IniSettings* settings) {
     colors.list.choice = selected;
     colors.settings = &trial;
     AddField(&form, 1, 2, 4, 66, FLD_LISTBOX, &colors.list);
-    AddButton(&form, 8, 24, 22, LocalizedText("&Edit", "修改 (&E)"), kCmdChange, 0);
+    AddButton(&form, 8, 24, 22, LocalizedText("&Edit", "修改 (&E)"), kCmdChange,
+              0);
     AddDialogButtons(&form, 10);
     form.changed = StatusColorChanged;
     form.change_data = &colors;
     unsigned blink = SetColorBlink(0);
-    ui_event event = RunForm(&form, LocalizedText("Status colors", "提示行颜色"),
-                             12, 70, 0);
+    ui_event event =
+        RunForm(&form, LocalizedText("Status colors", "提示行颜色"), 12, 70, 0);
     SetColorBlink(blink);
     if (event == kCmdAccept) {
       *settings = trial;
@@ -320,36 +340,46 @@ typedef struct DisplayOption {
 
 void ShowDisplayOptions(IniSettings* settings) {
   static const DisplayOption options[] = {
-      {kIniDisplay, 2, 0, "Keep the input status bar visible", "保持显示输入法状态栏"},
+      {kIniDisplay, 2, 0, "Keep the input status bar visible",
+       "保持显示输入法状态栏"},
       {kIniDisplay, 8, 1, "Show startup information", "显示启动信息"},
-      {kIniDisplay3, 2, 1, "Allow programs to set cursor shape", "允许程序改变光标形状"},
+      {kIniDisplay3, 2, 1, "Allow programs to set cursor shape",
+       "允许程序改变光标形状"},
       {kIniDisplay, 1, 0, "Extended character font", "使用扩展字符库"},
-      {kIniDisplay2, 1, 0, "Translate direct text-memory writes", "支持直接写屏"},
-      {kIniDisplay3, 1, 1, "Use Chinese display for modes above 5", "显示方式大于 5 时进入中文显示"},
-      {kIniDisplay2, 8, 0, "Move the cursor down two scanlines", "光标下移两条扫描线"},
-      {kIniDisplay3, 8, 0, "Pass CGA palette calls to BIOS", "允许 BIOS 设置 CGA 调色板"},
-      {kIniDisplay3, 4, 0, "Initialize display attributes", "初始化显示属性寄存器"},
-      {kIniDisplay2, 2, 0, "Map B800 in graphics modes", "图形方式打开 B800 段"},
-      {kIniDisplay2, 4, 0, "Use BIOS character drawing and scrolling", "字符显示及滚屏调用 BIOS"}};
+      {kIniDisplay2, 1, 0, "Translate direct text-memory writes",
+       "支持直接写屏"},
+      {kIniDisplay3, 1, 1, "Use Chinese display for modes above 5",
+       "显示方式大于 5 时进入中文显示"},
+      {kIniDisplay2, 8, 0, "Move the cursor down two scanlines",
+       "光标下移两条扫描线"},
+      {kIniDisplay3, 8, 0, "Pass CGA palette calls to BIOS",
+       "允许 BIOS 设置 CGA 调色板"},
+      {kIniDisplay3, 4, 0, "Initialize display attributes",
+       "初始化显示属性寄存器"},
+      {kIniDisplay2, 2, 0, "Map B800 in graphics modes",
+       "图形方式打开 B800 段"},
+      {kIniDisplay2, 4, 0, "Use BIOS character drawing and scrolling",
+       "字符显示及滚屏调用 BIOS"}};
   IniSettings trial = *settings;
   for (;;) {
     Form form = {0};
     unsigned count = sizeof(options) / sizeof(options[0]);
     AddParagraph(&form, 0, 2, 54, LocalizedText("Appearance", "外观"));
-    AddParagraph(&form, 5, 2, 54, LocalizedText("Program compatibility", "程序兼容性"));
+    AddParagraph(&form, 5, 2, 54,
+                 LocalizedText("Program compatibility", "程序兼容性"));
     for (unsigned i = 0; i < count; ++i) {
       const DisplayOption* option = &options[i];
       int checked = (trial.value[option->offset] & option->mask) != 0;
-      AddCheck(&form, i + (i < 3 ? 1 : 3), LocalizedText(option->english, option->chinese),
-                checked != option->inverted);
+      AddCheck(&form, i + (i < 3 ? 1 : 3),
+               LocalizedText(option->english, option->chinese),
+               checked != option->inverted);
     }
     AddButton(&form, 15, 14, 32,
               LocalizedText("Status bar co&lors", "状态栏颜色 (&L)"),
               kCmdColors, 0);
     AddDialogButtons(&form, 18);
-    ui_event event = RunForm(&form,
-                             LocalizedText("Display settings", "显示设置"),
-                             20, 60, 0);
+    ui_event event = RunForm(
+        &form, LocalizedText("Display settings", "显示设置"), 20, 60, 0);
     if (event != kCmdAccept && event != kCmdColors) {
       return;
     }
@@ -460,8 +490,8 @@ void ShowModuleOptions(SetupChoices* choices) {
       AddField(&form, 10 + i, 2, 1, 26, FLD_CHECK, check);
     }
     a_check* vector_file = &form.checks[form.check_count++];
-    vector_file->str =
-        (char*)LocalizedText("READSL &DOS file access", "READSL DOS 文件读取 (&D)");
+    vector_file->str = (char*)LocalizedText("READSL &DOS file access",
+                                            "READSL DOS 文件读取 (&D)");
     vector_file->val = trial.vector_access != 2;
     AddField(&form, 16, 2, 1, 26, FLD_CHECK, vector_file);
     AddParagraph(&form, 9, 32, 36,

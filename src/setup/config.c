@@ -5,12 +5,13 @@
 #include "setup.h"
 
 const char* const kFileNames[kFileCount] = {
-    "READ5.COM", "READ4.COM", "READ2.COM", "CKBD.COM", "VGA.COM",
-    "VESA.COM",  "EGA.COM",   "HGA.COM",   "CGA.COM",  "HZK16",
-    "HH20.FNT",  "PYMB",      "SWMB",      "DBMB",     "WBX.COM",
-    "INT10K.COM", "INT10V.COM", "PRNT.COM", "PRTH.COM", "PR.EXE",
+    "READ5.COM",  "READ4.COM",  "READ2.COM",  "CKBD.COM",   "VGA.COM",
+    "VESA.COM",   "EGA.COM",    "HGA.COM",    "CGA.COM",    "HZK16",
+    "HH20.FNT",   "PYMB",       "SWMB",       "DBMB",       "WBX.COM",
+    "INT10K.COM", "INT10V.COM", "PRNT.COM",   "PRTH.COM",   "PR.EXE",
     "READ16.COM", "READ24.COM", "READ32.COM", "READ40.COM", "READSL.COM",
-    "HH24.FNT", "HH32.FNT", "HH40.FNT", "HZKSLT", "HZKSLSTJ", "PRTA.TAB"};
+    "HH24.FNT",   "HH32.FNT",   "HH40.FNT",   "HZKSLT",     "HZKSLSTJ",
+    "PRTA.TAB"};
 const char* const kFontNames[kFontCount] = {"XMS (READ5)", "EMS 4.0 (READ4)",
                                             "Conventional (READ2)"};
 const char* const kVideoNames[kVideoCount] = {
@@ -119,8 +120,7 @@ const char* ValidateConfiguration(const MachineCapabilities* machine,
   }
   if (choices->font == kFontEms &&
       (machine->ems_version < 0x40 ||
-       (!machine->loaded && machine->ems_pages < 16) ||
-       !machine->ems_frame)) {
+       (!machine->loaded && machine->ems_pages < 16) || !machine->ems_frame)) {
     return "READ4 needs EMS 4.0, a page frame and 16 free pages.";
   }
   if (!files->size[drivers[choices->video]]) {
@@ -154,7 +154,8 @@ const char* ValidateConfiguration(const MachineCapabilities* machine,
     }
     if (!((mode                          ? mode->rows
            : choices->video == kVideo106 ? 7
-           : choices->video == kVideo104 ? 3 : 1) &
+           : choices->video == kVideo104 ? 3
+                                         : 1) &
           rows_mask)) {
       return "The selected display mode cannot fit this text layout and IME "
              "row.";
@@ -266,8 +267,7 @@ int MakeBatch(const char* path, const SetupChoices* choices, char* out) {
   if (!IsSafeDirectory(path) || choices->font >= kFontCount ||
       choices->video >= kVideoCount || choices->low > 1 ||
       choices->paired > 1 || choices->ime > 15 ||
-      !TextRowsMask(choices->rows) ||
-      !ValidModuleChoices(choices) ||
+      !TextRowsMask(choices->rows) || !ValidModuleChoices(choices) ||
       (!mode && choices->rows > 25) ||
       (choices->video == kVideoDetected && (mode < 0x100 || mode > 0x3fff))) {
     return 0;
@@ -307,9 +307,9 @@ int MakeBatch(const char* path, const SetupChoices* choices, char* out) {
 }
 
 static const unsigned char kIniDefaults[kIniCount] = {
-    2,    1,    5,    0,    0x70, 0x71, 0x1f, 0x70, 0,    2,
-    0x64, 0x68, 0x69, 0x6a, 0x6b, 0x66, 0x6d, 0x6c, 0x71, 0x86, 0x85,
-    0x62, 0x70, 0x67, 0,    0,    0x4e, 0x30, 0x4e, 0x4e, 0x4e};
+    2,    1,    5,    0,    0x70, 0x71, 0x1f, 0x70, 0,    2,    0x64,
+    0x68, 0x69, 0x6a, 0x6b, 0x66, 0x6d, 0x6c, 0x71, 0x86, 0x85, 0x62,
+    0x70, 0x67, 0,    0,    0x4e, 0x30, 0x4e, 0x4e, 0x4e};
 
 static int HexDigit(unsigned char c) {
   if (c >= '0' && c <= '9') {
@@ -404,9 +404,8 @@ int MakeIni(const char* original, const IniSettings* settings, char* out) {
 }
 
 int IsFunctionKey(unsigned key) {
-  return (key >= 0x3b && key <= 0x44) ||
-         (key >= 0x54 && key <= 0x71) || (key >= 0x73 && key <= 0x96) ||
-         (key >= 0xf1 && key <= 0xf6);
+  return (key >= 0x3b && key <= 0x44) || (key >= 0x54 && key <= 0x71) ||
+         (key >= 0x73 && key <= 0x96) || (key >= 0xf1 && key <= 0xf6);
 }
 
 int AssignFunctionKey(IniSettings* settings, unsigned function, unsigned key) {
@@ -483,22 +482,23 @@ int SetGreatWallMode(IniSettings* settings, unsigned enabled) {
 void DescribeFunctionKey(unsigned key, char* out) {
   static const char* const modifiers[] = {"Shift+", "Ctrl+", "Alt+"};
   static const char* const navigation[] = {
-      "Ctrl+Left", "Ctrl+Right", "Ctrl+End", "Ctrl+PageDown", "Ctrl+Home",
-      "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
-      "Alt+8", "Alt+9", "Alt+0", "Alt+-", "Alt+=", "Ctrl+PageUp"};
+      "Ctrl+Left", "Ctrl+Right", "Ctrl+End",   "Ctrl+PageDown", "Ctrl+Home",
+      "Alt+1",     "Alt+2",      "Alt+3",      "Alt+4",         "Alt+5",
+      "Alt+6",     "Alt+7",      "Alt+8",      "Alt+9",         "Alt+0",
+      "Alt+-",     "Alt+=",      "Ctrl+PageUp"};
   static const char* const extended[] = {
-      "F11", "F12", "Shift+F11", "Shift+F12", "Ctrl+F11", "Ctrl+F12",
-      "Alt+F11", "Alt+F12", "Ctrl+Up", "Ctrl+Keypad-", "Ctrl+Keypad5",
-      "Ctrl+Keypad+", "Ctrl+Down", "Ctrl+Insert", "Ctrl+Delete", "Ctrl+Tab",
+      "F11",          "F12",          "Shift+F11",    "Shift+F12",
+      "Ctrl+F11",     "Ctrl+F12",     "Alt+F11",      "Alt+F12",
+      "Ctrl+Up",      "Ctrl+Keypad-", "Ctrl+Keypad5", "Ctrl+Keypad+",
+      "Ctrl+Down",    "Ctrl+Insert",  "Ctrl+Delete",  "Ctrl+Tab",
       "Ctrl+Keypad/", "Ctrl+Keypad*"};
-  static const char* const great_wall[] = {
-      "Insert (GW)", "Home (GW)", "PageUp (GW)", "Delete (GW)",
-      "End (GW)", "PageDown (GW)"};
+  static const char* const great_wall[] = {"Insert (GW)", "Home (GW)",
+                                           "PageUp (GW)", "Delete (GW)",
+                                           "End (GW)",    "PageDown (GW)"};
   if (key >= 0x3b && key <= 0x44) {
     sprintf(out, "F%u", key - 0x3b + 1);
   } else if (key >= 0x54 && key <= 0x71) {
-    sprintf(out, "%sF%u", modifiers[(key - 0x54) / 10],
-            (key - 0x54) % 10 + 1);
+    sprintf(out, "%sF%u", modifiers[(key - 0x54) / 10], (key - 0x54) % 10 + 1);
   } else if (key >= 0x73 && key <= 0x84) {
     strcpy(out, navigation[key - 0x73]);
   } else if (key >= 0x85 && key <= 0x96) {
@@ -632,9 +632,8 @@ void ReportMachine(FILE* out, const MachineCapabilities* machine,
   fprintf(out, "FONT_CATALOG_TRUNCATED=%u\n", files->display_font_truncated);
   for (i = 0; i < files->display_font_count; ++i) {
     const DisplayFont* font = &files->display_fonts[i];
-    fprintf(out, "FONT_%s=%ux%u;%lu bytes\n", font->name,
-            font->info.width, font->info.height,
-            (unsigned long)font->info.payload_bytes);
+    fprintf(out, "FONT_%s=%ux%u;%lu bytes\n", font->name, font->info.width,
+            font->info.height, (unsigned long)font->info.payload_bytes);
   }
   for (i = 0; i < kFileCount; ++i) {
     fprintf(out, "%s=%lu\n", kFileNames[i], files->size[i]);

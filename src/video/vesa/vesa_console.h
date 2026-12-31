@@ -11,7 +11,7 @@ extern u16 scan_lines;    /* 200, 350 or 400, as selected by AH=12h BL=30h */
 extern u8 logical_mode;   /* the BIOS mode number applications see */
 extern u8 translate_text; /* modes 0..3 become the Chinese console */
 extern u8 native_mode;    /* adapter text mode in use, or FFh */
-extern u8 period; /* ticks between scans of B800 */
+extern u8 period;         /* ticks between scans of B800 */
 extern u8 blink;
 extern u8 cursor_on;
 extern u8 cursor_visible;

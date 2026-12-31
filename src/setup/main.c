@@ -37,7 +37,7 @@ static void ClearConsole(unsigned cursor_shape) {
   unsigned rows = *(unsigned char far*)MK_FP(0x40, 0x84) + 1;
   unsigned page = *(unsigned char far*)MK_FP(0x40, 0x62);
   if (rows < 25) {
-    rows = 25;  /* CGA and MDA BIOSes do not supply the EGA row count. */
+    rows = 25; /* CGA and MDA BIOSes do not supply the EGA row count. */
   }
   memset(&registers, 0, sizeof(registers));
   registers.x.ax = 0x0600;
@@ -70,7 +70,8 @@ static void DescribeDisplay(char* out, const SetupChoices* selected) {
   }
   const DisplayFont* font = SelectedDisplayFont(&machine, &files, selected);
   if (font) {
-    sprintf(out + strlen(out), LocalizedText(", %ux%u pixels/cell", ", 字格 %ux%u"),
+    sprintf(out + strlen(out),
+            LocalizedText(", %ux%u pixels/cell", ", 字格 %ux%u"),
             font->info.width, font->info.height);
   }
 }
@@ -139,7 +140,7 @@ static const char* PrepareConfiguration() {
   const char* error;
   if (!batch_ok) {
     return LocalizedText("The existing startup batch could not be imported.",
-                          "无法读取原启动批处理文件的配置。");
+                         "无法读取原启动批处理文件的配置。");
   }
   ScanFiles(&files);
   error = ValidateConfiguration(&machine, &files, &choices);
@@ -216,8 +217,8 @@ void AddButton(Form* form, unsigned row, unsigned col, unsigned width,
   AddField(form, row, col, 2, width, FLD_HOT, button);
 }
 
-void AddRadio(Form* form, unsigned row, const char* label,
-              a_radio_group* group, unsigned value) {
+void AddRadio(Form* form, unsigned row, const char* label, a_radio_group* group,
+              unsigned value) {
   a_radio* radio = &form->radios[form->radio_count++];
   radio->str = (char*)label;
   radio->group = group;
@@ -239,13 +240,13 @@ void AddDialogButtons(Form* form, unsigned row) {
             kCmdCancel, 0);
 }
 
-ui_event RunForm(Form* form, const char* title, unsigned rows,
-                 unsigned cols, int home) {
+ui_event RunForm(Form* form, const char* title, unsigned rows, unsigned cols,
+                 int home) {
   char padded_title[128];
-  static ui_event events[] = {kCmdProbe, kCmdExit, __rend__, EV_ESCAPE,
-                              EV_ALT_X, EV_F2, EV_F3, EV_LIST_BOX_CHANGED,
-                              EV_HOME, EV_END,
-                              __end__};
+  static ui_event events[] = {
+      kCmdProbe, kCmdExit, __rend__, EV_ESCAPE,
+      EV_ALT_X,  EV_F2,    EV_F3,    EV_LIST_BOX_CHANGED,
+      EV_HOME,   EV_END,   __end__};
   if (machine.loaded && chinese) {
     /* Separate raw GB2312 from CP437 frame bytes at both title edges. */
     snprintf(padded_title, sizeof(padded_title), " %s ", title);
@@ -349,8 +350,8 @@ static ui_event ShowHome(void) {
   AddButton(&form, 16, 26, 25,
             LocalizedText("&Display options", "显示参数 (&D)"),
             kCmdDisplayOptions, 0);
-  AddButton(&form, 16, 54, 18,
-            LocalizedText("&Add-ons", "可选模块 (&A)"), kCmdModules, 0);
+  AddButton(&form, 16, 54, 18, LocalizedText("&Add-ons", "可选模块 (&A)"),
+            kCmdModules, 0);
   AddButton(&form, 18, 2, 22, LocalizedText("&Hardware / F2", "检测结果 (&H)"),
             kCmdProbe, 0);
   AddButton(&form, 18, 26, 25,
@@ -501,11 +502,11 @@ static void ShowPreview(void) {
     error = SaveConfigurationFiles(batch, ini);
     ShowMessage(
         error ? error
-              : machine.loaded
-                    ? LocalizedText("Saved. Restart DOS before running HHBIOS.BAT.",
-                                    "已保存。重新启动 DOS 后运行 HHBIOS.BAT。")
-                    : LocalizedText("Saved. Run HHBIOS.BAT after exiting SETUP.",
-                                    "已保存。退出后运行 HHBIOS.BAT。"));
+        : machine.loaded
+            ? LocalizedText("Saved. Restart DOS before running HHBIOS.BAT.",
+                            "已保存。重新启动 DOS 后运行 HHBIOS.BAT。")
+            : LocalizedText("Saved. Run HHBIOS.BAT after exiting SETUP.",
+                            "已保存。退出后运行 HHBIOS.BAT。"));
   }
 }
 

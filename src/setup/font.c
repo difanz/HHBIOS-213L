@@ -8,8 +8,8 @@
 #include <dirent.h>
 #endif
 
-#include "setup.h"
 #include "../common/font_layout.h"
+#include "setup.h"
 
 static int IsCatalogName(const char* name) {
   return strlen(name) == 9 && toupper((unsigned char)name[0]) == 'F' &&
@@ -93,8 +93,8 @@ static const DisplayFont* ChooseFont(const InstallationFiles* files,
     if (!banked && candidate->info.format != 1) {
       continue;
     }
-    if (BetterFont(&candidate->info, best ? &best->info : NULL,
-                   width, height, rows ? rows : 25)) {
+    if (BetterFont(&candidate->info, best ? &best->info : NULL, width, height,
+                   rows ? rows : 25)) {
       best = candidate;
     }
   }
@@ -102,14 +102,14 @@ static const DisplayFont* ChooseFont(const InstallationFiles* files,
 }
 
 const DisplayFont* ChooseDisplayFont(const InstallationFiles* files,
-                                    unsigned width, unsigned height,
-                                    unsigned rows) {
+                                     unsigned width, unsigned height,
+                                     unsigned rows) {
   return ChooseFont(files, width, height, rows, 1);
 }
 
 const DisplayFont* SelectedDisplayFont(const MachineCapabilities* machine,
-                                      const InstallationFiles* files,
-                                      const SetupChoices* choices) {
+                                       const InstallationFiles* files,
+                                       const SetupChoices* choices) {
   unsigned number = SelectedVbeMode(choices);
   const DisplayMode* mode = FindDisplayMode(machine, number);
   if (mode) {
@@ -120,10 +120,13 @@ const DisplayFont* SelectedDisplayFont(const MachineCapabilities* machine,
   switch (number) {
     case 0x102:
       return ChooseFont(files, 800, 600, choices->rows,
-                         machine->vbe_version >= 0x102);
-    case 0x104: return ChooseDisplayFont(files, 1024, 768, choices->rows);
-    case 0x106: return ChooseDisplayFont(files, 1280, 1024, choices->rows);
-    default: return NULL;
+                        machine->vbe_version >= 0x102);
+    case 0x104:
+      return ChooseDisplayFont(files, 1024, 768, choices->rows);
+    case 0x106:
+      return ChooseDisplayFont(files, 1280, 1024, choices->rows);
+    default:
+      return NULL;
   }
 }
 

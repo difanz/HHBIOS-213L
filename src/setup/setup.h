@@ -23,11 +23,17 @@ typedef struct DisplayMode {
   unsigned number;
   unsigned width;
   unsigned height;
-  unsigned rows; /* Hardware limits: bits 0..2 are 80x25, 80x43, 80x50. */
+  unsigned rows;   /* Hardware limits: bits 0..2 are 80x25, 80x43, 80x50. */
   unsigned banked; /* Readable banking for the variable-size renderer. */
 } DisplayMode;
-enum { kModeUsable, kModeUnavailable, kModeText, kModeFormat,
-       kModeLayout, kModeBanking };
+enum {
+  kModeUsable,
+  kModeUnavailable,
+  kModeText,
+  kModeFormat,
+  kModeLayout,
+  kModeBanking
+};
 typedef struct BiosDisplayMode {
   unsigned number;
   unsigned width;
@@ -63,8 +69,11 @@ enum {
   kFileRead32,
   kFileRead40,
   kFileReadsl,
-  kFileFont24, kFileFont32, kFileFont40,
-  kFileHzkSlT, kFileHzkSlS,
+  kFileFont24,
+  kFileFont32,
+  kFileFont40,
+  kFileHzkSlT,
+  kFileHzkSlS,
   kFilePrTable,
   kFileCount
 };
@@ -116,13 +125,13 @@ typedef struct SetupChoices {
   unsigned ime;
   unsigned paired;
   unsigned mode;
-  unsigned rows; /* zero retains the default 25 rows */
+  unsigned rows;            /* zero retains the default 25 rows */
   unsigned special_display; /* 0: none, 1: INT10K, 2: INT10V */
-  unsigned printer; /* index into kPrinters */
-  unsigned print_fonts; /* READ16, READ24, READ32, READ40, READSL */
-  unsigned print_memory; /* 0: automatic XMS/EMS, 1: XMS, 2: EMS */
-  unsigned printer_flags; /* PRNT's /1 through /5 switches. */
-  unsigned vector_access; /* READSL: 0/1 file access, 2 sector access. */
+  unsigned printer;         /* index into kPrinters */
+  unsigned print_fonts;     /* READ16, READ24, READ32, READ40, READSL */
+  unsigned print_memory;    /* 0: automatic XMS/EMS, 1: XMS, 2: EMS */
+  unsigned printer_flags;   /* PRNT's /1 through /5 switches. */
+  unsigned vector_access;   /* READSL: 0/1 file access, 2 sector access. */
   /* Bitmap sizes, then faces; empty aliases face 0. */
   char print_files[3][4][128];
 } SetupChoices;
@@ -152,7 +161,7 @@ typedef struct PrinterModel {
 enum { kPrinterCount = 21 };
 extern const PrinterModel kPrinters[kPrinterCount];
 const char* ValidateModules(const InstallationFiles* files,
-                           const SetupChoices* choices);
+                            const SetupChoices* choices);
 int ValidModuleChoices(const SetupChoices* choices);
 const char* ValidatePrintMemory(const MachineCapabilities* machine,
                                 const InstallationFiles* files,
@@ -178,11 +187,11 @@ void ProbeMachine(MachineCapabilities* machine);
 void ScanFiles(InstallationFiles* files);
 void ScanDisplayFonts(InstallationFiles* files);
 const DisplayFont* ChooseDisplayFont(const InstallationFiles* files,
-                                    unsigned width, unsigned height,
-                                    unsigned rows);
+                                     unsigned width, unsigned height,
+                                     unsigned rows);
 const DisplayFont* SelectedDisplayFont(const MachineCapabilities* machine,
-                                      const InstallationFiles* files,
-                                      const SetupChoices* choices);
+                                       const InstallationFiles* files,
+                                       const SetupChoices* choices);
 unsigned DisplayRows(const DisplayMode* mode, const InstallationFiles* files);
 unsigned long DisplayFontFamilyBytes(const MachineCapabilities* machine,
                                      const InstallationFiles* files,
