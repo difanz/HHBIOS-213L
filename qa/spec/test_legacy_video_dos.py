@@ -54,21 +54,25 @@ def test_cga_fallback_preserve_and_boundary_cursor(cga_build, memory_build,
     assert (after.occupied(), after.occupied(True)) == (before.occupied(), before.occupied(True))
 
 
+@pytest.mark.parametrize('option,high', [('', True), (' /N', False)])
 @pytest.mark.parametrize('driver', ['CGA11', 'CGA16'])
-def test_compact_cga_uses_upper_memory(cga_build, memory_build, dosbox_binary, tmp_path, driver):
-    shutil.copy2(memory_build / 'MEMORY.COM', tmp_path)
+def test_compact_cga_uses_upper_memory(cga_build, memory_build, dosbox_binary, tmp_path,
+                                       driver, option, high):
+    for name in ('READ5', 'CKBD', 'MEMORY'):
+        shutil.copy2(memory_build / (name + '.COM'), tmp_path)
     shutil.copy2(cga_build / (driver + '.COM'), tmp_path)
-    for option, high in (('', True), (' /N', False)):
-        files = run_dos(dosbox_binary, tmp_path,
-                        ['MEMORY BEFORE.TXT', driver + option, 'MEMORY LIVE.TXT'],
-                        settings='\n[dosbox]\nmachine=cga\n')
-        before, live = (Arena(files[name + '.TXT']) for name in ('BEFORE', 'LIVE'))
-        segment = live.resident(0x10)
-        assert (segment >= 0xa000) == high
-        size, = [block[3] * 16 + 16 for block in live.blocks if block[0] + 1 == segment]
-        # Nothing but the module itself stays: not its environment either.
-        assert live.occupied(high) - before.occupied(high) == size
-        assert live.occupied(not high) == before.occupied(not high)
+    shutil.copy2(ROOT / 'fonts/HZK16', tmp_path)
+    keyboard_config(tmp_path)
+    files = run_dos(dosbox_binary, tmp_path,
+                    ['READ5', 'CKBD', 'MEMORY BEFORE.TXT', driver + option, 'MEMORY LIVE.TXT'],
+                    settings='\n[dosbox]\nmachine=cga\n')
+    before, live = (Arena(files[name + '.TXT']) for name in ('BEFORE', 'LIVE'))
+    segment = live.resident(0x10)
+    assert (segment >= 0xa000) == high
+    size, = [block[3] * 16 + 16 for block in live.blocks if block[0] + 1 == segment]
+    # Nothing but the module itself stays: not its environment either.
+    assert live.occupied(high) - before.occupied(high) == size
+    assert live.occupied(not high) == before.occupied(not high)
 
 
 @pytest.mark.parametrize('driver,machine', [
