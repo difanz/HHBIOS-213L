@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../common/gb2312.h"
 #include "uidef.h"
 #include "uimouse.h"
 #include "uirefrhk.h"
@@ -50,8 +51,7 @@ const char* EncodeScreenText(const char* text) {
   }
   encoded = encoded_start = text_pool + text_used;
   while (*source) {
-    if (source[0] >= 0xa1 && source[0] <= 0xf7 && source[1] >= 0xa1 &&
-        source[1] <= 0xfe) {
+    if (GB_IS_LEAD(source[0]) && GB_IS_TRAIL(source[1])) {
       code = (source[0] << 8) | source[1];
       for (slot = 0; slot < han_count && han_codes[slot] != code; ++slot) {
       }
@@ -155,8 +155,7 @@ static int FindHanziSlot(unsigned code) {
   unsigned lead_byte = code >> 8;
   unsigned trail_byte = code & 255;
   unsigned slot;
-  if (lead_byte < 0x80 || lead_byte >= 0xb0 || trail_byte < 0xa1 ||
-      trail_byte > 0xfe) {
+  if (lead_byte < 0x80 || lead_byte >= 0xb0 || !GB_IS_TRAIL(trail_byte)) {
     return -1;
   }
   slot = (lead_byte - 0x80) * 94 + trail_byte - 0xa1;
@@ -174,8 +173,7 @@ static void PaintCell(unsigned index, int hanzi_slot, unsigned half) {
   unsigned char far* bits16 = 0;
   if (hanzi_slot >= 0) {
     unsigned code = han_codes[hanzi_slot];
-    offset =
-        ((unsigned long)((code >> 8) - 0xa1) * 94 + (code & 255) - 0xa1) * 32;
+    offset = (unsigned long)GB_GLYPH(code) * 32;
     bits16 = font_blocks[(unsigned)(offset >> 15)] + (unsigned)(offset & 32767);
   }
   unsigned char far* vram = (unsigned char far*)MK_FP(0xa000, row * 1280 + col);
@@ -290,9 +288,7 @@ unsigned ScreenTextCharacterWidth(const char* text) {
   if (active) {
     return uicharlen(bytes[0]);
   }
-  return resident_text && bytes[0] >= 0xa1 && bytes[0] <= 0xf7 &&
-                 bytes[1] >= 0xa1 && bytes[1] <= 0xfe
-             ? 2 : 1;
+  return resident_text && GB_IS_LEAD(bytes[0]) && GB_IS_TRAIL(bytes[1]) ? 2 : 1;
 }
 
 bool uiisdbcs(void) {

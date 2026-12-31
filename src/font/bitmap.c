@@ -2,6 +2,7 @@
 #include "bitmap.h"
 
 #include "../common/font_file.h"
+#include "../common/gb2312.h"
 
 int DecodeBitmapFont(const FontByte* header, FontWord size, BitmapFont* font) {
   FontFileInfo info;
@@ -31,10 +32,10 @@ FontWord BitmapFontSlot(FontWord code) {
   if (lead == 0xaa) {
     return trail & 127;
   }
-  if (lead < 0xa1 || lead > 0xf7 || trail < 0xa1 || trail > 0xfe) {
+  if (!GB_IS_LEAD(lead) || !GB_IS_TRAIL(trail)) {
     return 0xffff;
   }
-  return 256 + (lead - 0xa1) * 94 + trail - 0xa1;
+  return 256 + GB_GLYPH(code);
 }
 
 static unsigned Pixel(const BitmapFont* font, const FontByte* glyph,

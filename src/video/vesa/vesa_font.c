@@ -1,6 +1,7 @@
 /* HH Console 20: bounded glyph cache; XMS or EMS 4.0 owns the font payload.
  * File I/O and allocation occur only before display installation. */
 #include "../../common/font_layout.h"
+#include "../../common/gb2312.h"
 #include "vesa.h"
 
 #define FONT_SLOTS 8434U
@@ -263,11 +264,10 @@ static u8* LoadGlyph(u16 code) {
   if (code < 256) {
     slot = (font_custom[code] & 1) ? code | 0x8000 : code;
   } else {
-    if ((code >> 8) < 0xa1 || (code >> 8) > 0xf7 || (code & 255) < 0xa1 ||
-        (code & 255) > 0xfe) {
+    if (!GB_IS_LEAD(code >> 8) || !GB_IS_TRAIL(code & 255)) {
       return 0;
     }
-    slot = 256 + ((code >> 8) - 0xa1) * 94 + (code & 255) - 0xa1;
+    slot = 256 + GB_GLYPH(code);
     if (!traditional) {
       slot += FONT_SLOTS;
     }

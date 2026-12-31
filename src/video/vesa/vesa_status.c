@@ -1,4 +1,5 @@
 /* The Chinese status row below the text page (INT 10h AH=14h). */
+#include "../../common/gb2312.h"
 #include "vesa_console.h"
 
 static u16 prompt[80];
@@ -57,10 +58,9 @@ void DrawStatusBar(void) {
     if (prompt_open) {
       if (prompt_bitmap[i / 8] & (1 << (i & 7))) {
         kind = kStatusBitmap;
-      } else if (character >= 0xa1 && character <= 0xf7 && i < 79 &&
+      } else if (GB_IS_LEAD(character) && i < 79 &&
                  !(prompt_bitmap[(i + 1) / 8] & (1 << ((i + 1) & 7))) &&
-                 (prompt[i + 1] & 255) >= 0xa1 &&
-                 (prompt[i + 1] & 255) <= 0xfe) {
+                 GB_IS_TRAIL(prompt[i + 1] & 255)) {
         kind = kStatusLead;
         character = (character << 8) | (prompt[i + 1] & 255);
         attribute = (attribute << 8) | (prompt[i + 1] >> 8);
@@ -210,9 +210,8 @@ static void WriteWideString(u16 text_position) {
     if (!character) {
       break;
     }
-    if (character >= 0xa1 && character <= 0xf7 &&
-        *PTR(u8, request.es, text_offset) >= 0xa1 &&
-        *PTR(u8, request.es, text_offset) <= 0xfe) {
+    if (GB_IS_LEAD(character) &&
+        GB_IS_TRAIL(*PTR(u8, request.es, text_offset))) {
       character = (character << 8) | *PTR(u8, request.es, text_offset++);
       font_draw(character, (request.bx & 255) * 257, text_position, 2);
       text_position += 4;

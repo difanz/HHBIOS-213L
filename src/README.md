@@ -23,6 +23,9 @@
   single lines. A raw CP437 byte is half of a Chinese character to an editor.
 - The build converts `setup/*.c` and `docs/README.DOS` to GB2312, so they may
   use only characters that GB2312 has.
+- C code tests double-byte ranges with `common/gb2312.h`. The assembly modules
+  compare with `0A0H` in some places and `0A1H` in others. Do not unify these:
+  `0A0H` is also the display alias of the half block `0DFH`.
 
 ## Shared parts of the legacy modules
 
