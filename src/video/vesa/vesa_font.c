@@ -10,12 +10,11 @@
 #define FONT_MAP_CACHE 64U
 /* 28 slots. A 26-glyph alphabet stays resident; the arena size, not the
  * slot count, is what keeps those records from being evicted. */
-#define FONT_CACHE 28U
+#define FONT_CACHE 28U /* also in FindKey */
 
 enum {
   kHalfGlyph = 0x8000U,
   kCroppedGlyph = 0x4000U,
-  kCacheLengthMask = 0x3fffU
 };
 
 u32 CALL font_entry;
@@ -98,8 +97,13 @@ static void CopyBytes(void* destination, const void* source, u16 size);
     "push es"           \
     "push ds"           \
     "pop es"            \
+    "mov ax,cx"         \
+    "shr cx,2"          \
+    "rep movsd"         \
+    "mov cx,ax"         \
+    "and cx,3"          \
     "rep movsb"         \
-    "pop es" parm[di][si][cx] modify[di si cx];
+    "pop es" parm[di][si][cx] modify[ax cx si di];
 
 static u16 SameFontBytes(const u8* first, const u8* second);
 #pragma aux SameFontBytes = \
@@ -240,10 +244,11 @@ static void CacheGlyph(u16 index, u16 slot, u16 size) {
   if (next_byte + length > sizeof(cache) - FONT_MAP_CACHE * 2) {
     next_byte = 0;
   }
-  /* Reusing arena bytes retires every overlapping entry before the copy. */
+  /* Reusing arena bytes retires the entries that start there. An entry that
+   * starts before them ends before them too: the allocation in front of this
+   * one retired every older entry that it reached. */
   for (i = 0; i < FONT_CACHE; ++i) {
-    if (valid[i] && cache_offsets[i] < next_byte + length &&
-        cache_offsets[i] + (cache_lengths[i] & kCacheLengthMask) > next_byte) {
+    if ((u16)(cache_offsets[i] - next_byte) < length) {
       valid[i] = 0;
     }
   }
@@ -254,6 +259,19 @@ static void CacheGlyph(u16 index, u16 slot, u16 size) {
   keys[index] = slot;
   valid[index] = 3;
 }
+
+/* The first entry with this key, valid or not; FONT_CACHE if there is none. */
+static u16 FindKey(const u16* first, u16 key, u16 count);
+#pragma aux FindKey = \
+    "push es"         \
+    "push ds"         \
+    "pop es"          \
+    "repne scasw"     \
+    "pop es"          \
+    "jne missing"     \
+    "inc cx"          \
+    "missing: neg cx" \
+    "add cx,28" parm[di][ax][cx] value[cx] modify[di cx];
 
 static u8* LoadGlyph(u16 code) {
   u16 slot;
@@ -275,7 +293,7 @@ static u8* LoadGlyph(u16 code) {
   bucket = (slot ^ (slot >> 8)) & 63;
   i = lookup[bucket];
   if (!valid[i] || keys[i] != slot) {
-    for (i = 0; i < FONT_CACHE; ++i) {
+    for (i = FindKey(keys, slot, FONT_CACHE); i < FONT_CACHE; ++i) {
       if (valid[i] && keys[i] == slot) {
         break;
       }

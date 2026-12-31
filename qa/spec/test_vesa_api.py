@@ -227,13 +227,13 @@ class Driver:
 
     def run(self,entry='int10_handler',limit=300000,**registers):
         near=entry not in ('int10_handler','int33_handler','int8_handler')
-        # Small-model near calls require SS=DS. As in install, initialize
-        # borrows the text shadow; every later call may reuse the discarded
+        # Small-model near calls require SS=DS. As in install, initialize and
+        # font_open borrow the text shadow; every later call may reuse the discarded
         # INIT code at the top of the segment. Arguments therefore start at
         # 1000:FE02 no matter how large the image is. Far handlers keep the
         # caller's foreign stack. BIOS callbacks live in a separate segment.
         context=dict(CS=0x1000,DS=0x1000,SS=0x1000 if near else 0x8000,
-                     SP=(self.symbols['stack_bottom'] - 2) if entry=='initialize' else 0xfe00,
+                     SP=(self.symbols['stack_bottom'] - 2) if entry in ('initialize','font_open') else 0xfe00,
                      EFLAGS=0x202)
         context.update(registers)
         for name,value in context.items(): self.put(name,value)

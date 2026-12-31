@@ -114,39 +114,46 @@ raster_compose proc near
     mov ax,cx
 compose_measure:
     sub cx,[bp+8]               ; ROR count; negative wraps modulo the size
-    mov bx,[bp+18]
+    mov ch,[bp+18]              ; rows; ROR uses only CL
+    mov bx,[bp+12]
     add ax,[bp+16]
+    mov bp,[bp+6]
     cmp ax,16
     jbe compose_words
 compose_dword:
     mov eax,[si]
+    add si,bp
     xchg al,ah
     rol eax,16
     xchg al,ah
     and eax,edx
+    jz compose_dword_blank
     ror eax,cl
     xchg al,ah
     rol eax,16
     xchg al,ah
     or [di],eax
-    add si,[bp+6]
-    add di,[bp+12]
-    dec bx
+compose_dword_blank:
+    add di,bx
+    dec ch
     jnz compose_dword
     jmp short compose_done
 compose_words:
     shr edx,16
+    xchg dl,dh                  ; mask in memory order
     and cl,15
 compose_word:
     mov ax,[si]
-    xchg al,ah
+    add si,bp
     and ax,dx
+    jz compose_word_blank
+    xchg al,ah
     ror ax,cl
     xchg al,ah
     or [di],ax
-    add si,[bp+6]
-    add di,[bp+12]
-    dec bx
+compose_word_blank:
+    add di,bx
+    dec ch
     jnz compose_word
 compose_done:
     pop bx
@@ -334,9 +341,10 @@ store_edge_row:
     ret
 raster_store endp
 
-; raster_expand(source, destination, bytes, pixel size): eight direct-color
-; pixels per strip byte. raster_lut holds four 16-bit pixels for a nibble, or
-; two 32-bit pixels for a bit pair, in eight bytes each.
+; Direct color. raster_lut holds four 16-bit pixels for a nibble, or two
+; 32-bit pixels for a bit pair, in eight bytes each.
+;
+; raster_expand(source, destination, bytes): eight 32-bit pixels per strip byte.
 extrn raster_lut:byte
 public raster_expand
 raster_expand proc near
@@ -349,29 +357,6 @@ raster_expand proc near
     mov di,[bp+6]
     mov cx,[bp+8]
     xor bx,bx
-    cmp word ptr [bp+10],2
-    jne expand_32
-expand_16:
-    mov al,[si]
-    inc si
-    mov bl,al
-    shr bl,1
-    and bl,78h
-    mov edx,dword ptr raster_lut[bx]
-    mov [di],edx
-    mov edx,dword ptr raster_lut[bx+4]
-    mov [di+4],edx
-    mov bl,al
-    shl bl,3
-    and bl,78h
-    mov edx,dword ptr raster_lut[bx]
-    mov [di+8],edx
-    mov edx,dword ptr raster_lut[bx+4]
-    mov [di+12],edx
-    add di,16
-    dec cx
-    jnz expand_16
-    jmp short expand_done
 expand_32:
     mov ah,4
     mov al,[si]
@@ -390,13 +375,117 @@ expand_pair:
     jnz expand_pair
     dec cx
     jnz expand_32
-expand_done:
     pop bx
     pop di
     pop si
     pop bp
     ret
 raster_expand endp
+
+; raster_expand16(source, far destination, width, rows, source stride, pitch):
+; 16-bit pixels, straight into the mapped window or into line_pixels. Rows
+; without ink, common in and between lines of text, are one REP STOSD.
+expand_source dw 0
+expand_line dw 0
+expand_rows dw 0
+public raster_expand16
+raster_expand16 proc near
+    push bp
+    mov bp,sp
+    pushad
+    push es
+    cld
+    mov ax,[bp+12]
+    mov expand_rows,ax
+    mov si,[bp+4]
+    les di,[bp+6]
+    xor ebx,ebx
+expand_row:
+    mov expand_source,si
+    mov expand_line,di
+    mov cx,[bp+10]
+    add cx,31
+    shr cx,5
+expand_scan:
+    cmp dword ptr [si],0
+    jne expand_ink
+    add si,4
+    dec cx
+    jnz expand_scan
+    mov cx,[bp+10]
+    mov eax,dword ptr raster_lut
+    shr cx,1
+    rep stosd
+    jnc expand_blank_done
+    stosw
+expand_blank_done:
+    jmp expand_next
+expand_ink:
+    mov si,expand_source
+    mov cx,[bp+10]
+    push bp
+    xor ebp,ebp
+    mov bp,offset raster_lut
+    mov dx,cx
+    and dx,7                    ; pixels in a last, partial byte
+    push dx
+    xor edx,edx
+    shr cx,3
+    jz expand_tail
+expand_byte:
+    mov bl,[si]
+    inc si
+    mov dl,bl
+    shr dl,4
+    and bl,15
+    mov eax,ds:[ebp+edx*8]
+    stosd
+    mov eax,ds:[ebp+edx*8+4]
+    stosd
+    mov eax,ds:[ebp+ebx*8]
+    stosd
+    mov eax,ds:[ebp+ebx*8+4]
+    stosd
+    dec cx
+    jnz expand_byte
+expand_tail:
+    pop cx
+    jcxz expand_row_done
+    mov bl,[si]
+    mov dl,bl
+    shr dl,4
+    and bl,15
+    test cl,4
+    jz expand_tail_nibble
+    mov eax,ds:[ebp+edx*8]
+    stosd
+    mov eax,ds:[ebp+edx*8+4]
+    stosd
+    mov dl,bl
+expand_tail_nibble:
+    mov eax,ds:[ebp+edx*8]
+    test cl,2
+    jz expand_tail_pixel
+    stosd
+    mov eax,ds:[ebp+edx*8+4]
+expand_tail_pixel:
+    test cl,1
+    jz expand_row_done
+    stosw
+expand_row_done:
+    pop bp
+expand_next:
+    mov si,expand_source
+    add si,[bp+14]
+    mov di,expand_line
+    add di,[bp+16]
+    dec expand_rows
+    jnz expand_row
+    pop es
+    popad
+    pop bp
+    ret
+raster_expand16 endp
 
 ; Forward, non-overlapping spans, at most 64 KiB. Plane selection is owned
 ; by the caller. Wide accesses are safe in VGA write mode zero only.

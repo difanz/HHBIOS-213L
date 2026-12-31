@@ -60,15 +60,34 @@ full, or anything else draws. A blank cell joins a strip of any ink color.
   set/reset color. The others take the strip or its complement, so a color
   pair needs one or two passes. Whole bytes are `REP MOVSD` and are never
   read back. Only the partial bytes at the two ends load the latches.
-- Direct color (`raster_expand`, `linear_row`): a table of 16 nibbles (15/16
-  bpp) or 4 bit pairs (32 bpp) for the current color pair expands one
-  scanline, which is copied through the 64 KiB window in real mode.
+- Direct color, 15/16 bpp (`raster_expand16`): a table of 16 nibbles for the
+  current color pair expands the strip straight into the 64 KiB window. A row
+  without ink is one `REP STOSD`. Only a scanline that crosses the window, or
+  that is repeated for a larger pixel scale, passes through `line_pixels`.
+- Direct color, 32 bpp (`raster_expand`, `linear_row`): a table of 4 bit pairs
+  expands one scanline, which is then copied through the window.
 - A flat 4 GB data segment is entered only for video-to-video scroll copies,
   and for all drawing in a mode that has no window. A chunk is at most 4096
   bytes, with interrupts off for that chunk only. With CR0.PE already set
   (EMM386, JEMM) the window serves everything, and the mode is set without
-  the linear flag. There is no 32-bit code, VCPI or DPMI client.
+  the linear flag.
 - A copy through the window carries up to 1280 bytes between two bank switches.
+
+## 32-bit instructions, but no 32-bit mode
+
+The loops use 32-bit registers, addressing and string moves from 16-bit code,
+which a 386 allows in real and in V86 mode. Protected mode was measured as an
+alternative and is not used:
+
+- It would only save the bank switches. A full 114h page needs 44, at
+  0.35 us through `WinFuncPtr`, or 1.6 us through INT 10h in V86 mode, against
+  70 ms for the page. Pixels are computed by the same instructions either way.
+- Under an EMS manager it needs a VCPI client with its own page tables, GDT,
+  IDT and stack, entered from the timer interrupt with interrupts off.
+- A DPMI client belongs to one program. A resident driver cannot rely on one.
+
+DOSBox-X charges the same for the window and the linear map. A real card may
+combine writes to only one of them; that was not measured.
 
 ## Cost
 
@@ -78,14 +97,14 @@ painting:
 
 | Operation | 102h planar before | after | 114h 16 bpp before | after |
 | --- | ---: | ---: | ---: | ---: |
-| Teletype character | 335 | 31 | 2882 | 34 |
+| Teletype character | 335 | 30 | 2882 | 26 |
 | Scroll one row (AH=06h) | 8037 | 61 | 21035 | 62 |
-| DOS line of output | 31891 | 2130 | 230685 | 1791 |
-| Changed cell + `AX=1500h` | 4514 | 886 | 10630 | 1584 |
-| `AX=1500h`, nothing changed | 4394 | 646 | 9692 | 1157 |
+| DOS line of output | 31891 | 1953 | 230685 | 1288 |
+| Changed cell + `AX=1500h` | 4514 | 886 | 10630 | 1382 |
+| `AX=1500h`, nothing changed | 4394 | 647 | 9692 | 1052 |
 | Move caret | 112 | 12 | 113 | 12 |
-| Full ASCII page + `AX=1500h` | 104357 | 41193 | 230685 | 89877 |
-| Full Chinese page + `AX=1500h` | 164775 | 98865 | 288356 | 149082 |
+| Full ASCII page + `AX=1500h` | 104357 | 41193 | 230685 | 69571 |
+| Full Chinese page + `AX=1500h` | 164775 | 80275 | 288356 | 109850 |
 
 For teletype, scrolling, DOS output and the caret, the table shows the time the
 caller waits. Their pixels are painted later, at most once per tick. DOSBox-X models neither ISA nor PCI video wait states;
@@ -96,19 +115,19 @@ and after display-start scrolling. V86 is JEMMEX 5.86 loaded in DOSBox-X:
 
 | Mode | Copy | Display start |
 | --- | ---: | ---: |
-| 114h, V86 | 94870 | 7909 |
-| 114h, real mode | 16207 | 7164 |
-| 102h, V86 | 4894 | 4171 |
-| 102h, real mode | 4894 | 4279 |
+| 114h, V86 | 94870 | 6818 |
+| 114h, real mode | 16207 | 6102 |
+| 102h, V86 | 4894 | 4136 |
+| 102h, real mode | 4894 | 4243 |
 
 ## Size
 
 | | Before | After |
 | --- | ---: | ---: |
-| File | 65015 | 63218 |
-| Resident, direct color (`resident_end`) | 52487 | 50553 |
-| Resident, banked text (`image_end`) | 60688 | 58752 |
-| Free below the COM limit | 9 | 1806 |
+| File | 65015 | 63698 |
+| Resident, direct color (`resident_end`) | 52487 | 51031 |
+| Resident, banked text (`image_end`) | 60688 | 59232 |
+| Free below the COM limit | 9 | 1326 |
 
 ## Limits
 

@@ -34,8 +34,9 @@ void CALL raster_compose(const u8* source, u16 pitch, u16 source_bit,
                          u16 width, u16 rows);
 void CALL raster_store(const u8* source, u16 offset, u16 rows, u16 bytes,
                        u16 edges, u16 attribute, u16 stride);
-void CALL raster_expand(const u8* source, u8* destination, u16 bytes,
-                        u16 pixel_bytes);
+void CALL raster_expand(const u8* source, u8* destination, u16 bytes);
+void CALL raster_expand16(const u8* source, u8 FAR* destination, u16 width,
+                          u16 rows, u16 stride, u16 pitch);
 
 static u8 FAR* MapFramebufferByte(u32 offset) {
   u16 block = (u16)(offset >> 16);
@@ -178,19 +179,39 @@ static void BuildPixelTable(void) {
 static void FlushDirect(u16 width) {
   u16 bytes = width * linear_bpp_bytes;
   const u8* source = scratch.strip;
+  u8 FAR* line = PTR(u8, resident_segment, (u16)line_pixels);
   u16 row;
+  u16 rows;
   u16 repeat;
   u16 y = strip_y;
   BuildPixelTable();
-  for (row = 0; row < raster_height; ++row, source += strip_stride) {
-    if (strip_ink || !row) {
-      raster_expand(source, line_pixels, (width + 7) / 8, linear_bpp_bytes);
+  for (row = 0; row < raster_height; row += rows) {
+    if (linear_bpp_bytes == 2 && pixel_scale == 1) {
+      u8 FAR* window = linear_window(strip_x, y, bytes, &rows);
+      if (window) {
+        if (rows > raster_height - row) {
+          rows = raster_height - row;
+        }
+        raster_expand16(source, window, width, rows, strip_stride,
+                        display_pitch);
+        lfb_bytes += MultiplyWide(rows, bytes);
+        source += rows * strip_stride;
+        y += rows;
+        continue;
+      }
+    }
+    rows = 1;
+    if (linear_bpp_bytes == 2) {
+      raster_expand16(source, line, width, 1, 0, 0);
+    } else if (strip_ink || !row) {
+      raster_expand(source, line_pixels, (width + 7) / 8);
     }
     for (repeat = 0; repeat < pixel_scale; ++repeat, ++y) {
       if (!linear_row(strip_x, y, line_pixels, bytes)) {
         return;
       }
     }
+    source += strip_stride;
   }
 }
 

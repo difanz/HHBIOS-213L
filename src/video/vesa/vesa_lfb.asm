@@ -12,7 +12,7 @@
 
 public lfb_bytes, lfb_load, lfb_a20, linear_prepare, linear_use_bank
 public linear_row, linear_hline, linear_palette, linear_bpp_bytes, cur_bank
-public linear_move, linear_cursor, linear_pixel, linear_read
+public linear_move, linear_window, linear_cursor, linear_pixel, linear_read
 public linear_text_isolated, linear_bind_text
 public note_direct_window, direct_lfb_ok
 public have_bank, linear_bind_v86
@@ -881,6 +881,50 @@ cell_xy proc near
 cell_xy endp
 
 ; linear_row(x, y, near pixels, bytes): store one prepared scanline.
+linear_window proc near
+    push bp
+    mov bp,sp
+    push si
+    push di
+    push es
+    cmp have_bank,0
+    je window_none
+    mov ax,[bp+4]
+    mov bx,[bp+6]
+    call xy_dest
+    mov eax,dest
+    sub eax,dword ptr screen+24
+    mov boff,eax
+    call bank_place
+    jc window_none
+    mov ax,di
+    add ax,[bp+8]
+    jz window_one               ; ends with the window
+    jc window_none
+    neg ax                      ; bytes behind the first line
+    xor dx,dx
+    div display_pitch
+    inc ax
+    jmp short window_rows
+window_one:
+    mov ax,1
+window_rows:
+    mov bx,[bp+10]
+    mov [bx],ax
+    mov ax,di
+    mov dx,es
+    jmp short window_done
+window_none:
+    xor ax,ax
+    xor dx,dx
+window_done:
+    pop es
+    pop di
+    pop si
+    pop bp
+    ret
+linear_window endp
+
 linear_row proc near
     push bp
     mov bp,sp
