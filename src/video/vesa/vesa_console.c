@@ -190,8 +190,11 @@ static void ApplyScroll(void) {
     return;
   }
   HideCursor();
-  if (!raster_scroll(scroll_first, scroll_last, count, scroll_down) ||
-      mouse == 0xffff) {
+  if ((scroll_down || height != text_rows || !PanRows(count)) &&
+      !raster_scroll(scroll_first, scroll_last, count, scroll_down)) {
+    return;
+  }
+  if (mouse == 0xffff) {
     return;
   }
   /* The pointer image moved with its row. */
@@ -248,6 +251,7 @@ static void RefreshConsole(u16 show_cursor) {
   if (changed) {
     end_draw();
   }
+  ShowPan();
   mouse_paint();
   paint_tick = ReadBdaByte(0x6c);
   paint_ticks = paint_tick - started;
@@ -305,8 +309,9 @@ int ActivateConsole(u16 preserve) {
     bios_registers.ax = 0x4f02;
     bios_registers.bx = screen.mode | (preserve ? 0x8000 : 0);
     /* Bit 14 selects the linear map. A bank-only direct mode has no
-     * PhysBasePtr and must still install through the window. */
-    if (linear_color && screen.physical) {
+     * PhysBasePtr, and in V86 mode the map is out of reach: both use the
+     * window, which a mode set with bit 14 need not provide. */
+    if (linear_color && screen.physical && direct_lfb_ok()) {
       bios_registers.bx |= 0x4000;
     }
   } else {
@@ -317,6 +322,7 @@ int ActivateConsole(u16 preserve) {
     return 0;
   }
   native_mode = 0xff;
+  ForgetPan();
   hardware_mode = ReadBdaByte(0x49);
   /* Start at graphics bank zero. The aperture probe isolates B800 text
    * from every bank occupied by the visible plane. An LFB-only mode has
@@ -335,7 +341,7 @@ int ActivateConsole(u16 preserve) {
   if (linear_color) {
     linear_prepare();
   }
-  if (!aperture()) {
+  if (!PrepareAperture()) {
     return 0;
   }
   font_seed();
@@ -374,6 +380,13 @@ int ActivateConsole(u16 preserve) {
   }
   UpdateKeyboardState();
   invalidate();
+  if (preserve && pan_limit) {
+    /* Panned rows can remain where the margins are now. */
+    invalidate_prompt();
+    raster_clear(0, viewport_y);
+    raster_clear(viewport_y + text_rows * raster_height * pixel_scale,
+                 screen.height);
+  }
   /* The first install still has resident_bytes == 0 and is using the text
    * shadow as its stack. Paint only after that handoff. */
   if (resident_bytes) {
@@ -412,6 +425,7 @@ void SetTextGeometry(u16 rows, u16 height) {
                   ? (u16)(64 / screen.granularity_kb)
                   : 1;
   text_bank = (u16)((plane_bytes + 65535UL) >> 16) * bank_step;
+  pan_limit = 0;
 }
 
 void UseSurface(const struct VbeSurface* saved) {

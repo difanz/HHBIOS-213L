@@ -44,6 +44,7 @@ u16 CALL initialize(void) {
   }
   version = ReadLittleEndianWord(controller + 4);
   vbe_version = version;
+  video_blocks = ReadLittleEndianWord(controller + 18);
   if (version < 0x100) {
     return 1;
   }

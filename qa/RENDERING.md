@@ -25,6 +25,30 @@ that count. The next paint moves pixels and shadow once, then draws the cells
 that still differ. `qa/spec/test_vesa_deferred.py` compares random output with
 one full repaint of the final text.
 
+## Scrolling by display start
+
+Copying the picture reads video memory, which is far slower than writing it,
+and in V86 mode the copy also has to move the 64 KiB window back and forth.
+`vesa_pan.c` avoids it when all text rows scroll up: VBE 4F07h moves the
+display start down by the scrolled lines, the status row is copied below the
+text, and only the new rows are painted. One ordinary copy returns the picture
+to line zero when the spare memory ends.
+
+- Every raster primitive adds `pan_line` when it forms an address. Viewport,
+  shadow, mouse and capture offsets stay relative to the visible screen.
+- The B800 text bank moves behind the spare memory: 32 blocks of 64 KiB for
+  direct color, and up to 512 KiB per plane in total for planar modes.
+  `probe_text_bank` fills B800 there, clears everything below it and compares.
+  If no spare size passes, or 4F07h fails, the usual bank and the copy are used.
+- 4F07h is called after painting, with BL=00h (no wait for retrace).
+- The picture goes home before any VBE call from 04h up, and before a 4F02h that
+  preserves memory. In planar modes `AX=1406h`, which hands out the pixel
+  segment, also turns panning off until the next mode set.
+- Scrolling down and scrolling part of the rows still copy.
+
+`qa/spec/test_vesa_pan.py` compares video memory at the BIOS-reported start,
+the capture, the picture after it went home, and a full repaint.
+
 ## How it paints
 
 Every cell, on every backend, goes through `raster_packed_cell`. It ORs the
@@ -42,8 +66,9 @@ full, or anything else draws. A blank cell joins a strip of any ink color.
 - A flat 4 GB data segment is entered only for video-to-video scroll copies,
   and for all drawing in a mode that has no window. A chunk is at most 4096
   bytes, with interrupts off for that chunk only. With CR0.PE already set
-  (EMM386, JEMM) the window serves everything. There is no 32-bit code, VCPI
-  or DPMI client.
+  (EMM386, JEMM) the window serves everything, and the mode is set without
+  the linear flag. There is no 32-bit code, VCPI or DPMI client.
+- A copy through the window carries up to 1280 bytes between two bank switches.
 
 ## Cost
 
@@ -66,14 +91,24 @@ For teletype, scrolling, DOS output and the caret, the table shows the time the
 caller waits. Their pixels are painted later, at most once per tick. DOSBox-X models neither ISA nor PCI video wait states;
 real cards were not measured.
 
+One full-width scroll with 70 new characters, painted (`SCROLLED_LINE`), before
+and after display-start scrolling. V86 is JEMMEX 5.86 loaded in DOSBox-X:
+
+| Mode | Copy | Display start |
+| --- | ---: | ---: |
+| 114h, V86 | 94870 | 7909 |
+| 114h, real mode | 16207 | 7164 |
+| 102h, V86 | 4894 | 4171 |
+| 102h, real mode | 4894 | 4279 |
+
 ## Size
 
 | | Before | After |
 | --- | ---: | ---: |
-| File | 65015 | 62005 |
-| Resident, direct color (`resident_end`) | 52487 | 49359 |
-| Resident, banked text (`image_end`) | 60688 | 57552 |
-| Free below the COM limit | 9 | 3019 |
+| File | 65015 | 63218 |
+| Resident, direct color (`resident_end`) | 52487 | 50553 |
+| Resident, banked text (`image_end`) | 60688 | 58752 |
+| Free below the COM limit | 9 | 1806 |
 
 ## Limits
 

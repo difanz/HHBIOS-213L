@@ -37,7 +37,7 @@ module() { # source.asm [flag ...]
 
 # The entry point must come first in the image.
 module "$vesa/vesa.asm" -0 -DHH_CPU=3
-for name in mode console state status int10 font raster; do
+for name in mode console pan state status int10 font raster; do
     compile "$vesa/vesa_$name.c"
 done
 compile "$vesa/vesa_init.c" "${discarded[@]}"

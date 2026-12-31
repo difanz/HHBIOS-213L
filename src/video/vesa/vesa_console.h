@@ -44,6 +44,16 @@ void WriteTeletype(u8 character, u16 page_number);
 
 /* vesa_console.c: surfaces */
 u8 SuspendConsole(void);
+
+/* vesa_pan.c */
+extern u16 pan_limit;
+extern u16 video_blocks;
+int PrepareAperture(void);
+int PanRows(u16 count);
+void ShowPan(void);
+void CALL ResetPan(void);
+void HoldPictureHome(void);
+void ForgetPan(void);
 void ResumeConsole(u8 previous, u8 previous_cursor);
 int ActivateConsole(u16 preserve);
 int IsClassicSurface(u16 rows);

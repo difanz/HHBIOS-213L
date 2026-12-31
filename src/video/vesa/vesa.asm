@@ -30,7 +30,7 @@ extrn mouse_native:byte
 extrn font_segment:word, font_offset:word, active:byte, busy:byte, traditional:byte
 extrn direct:byte
 extrn prompt_notify:byte
-extrn font_open:near, font_close:near
+extrn font_open:near, font_close:near, ResetPan:near
 extrn font_kind:word, font_entry:dword
 extrn font_sync:near, font_custom:byte
 extrn font_name:byte, font_draw:near
@@ -62,7 +62,9 @@ seq_index db 0
 video_depth db 0
 text_copy_pending db 0
 font_checking db 0
+public aperture_alias, probe_blocks
 aperture_alias db 0ffh
+probe_blocks dw 0                ; clear this much and try one bank only
 text_map db 1
 public mapped_block
 mapped_block dw 0
@@ -352,6 +354,7 @@ int2f_handler proc far
     mov ds,ax
     cld
     call mouse_suspend
+    call ResetPan
     mov active,0
     call font_close
     cli
@@ -613,22 +616,20 @@ aperture_failed:
 ; Direct-color modes draw through the linear map. Keep B800 only when it is
 ; real text RAM that does not alias that map. A bank probe that merely misses
 ; the LFB is not enough.
+; Without that map (V86 mode), probe_text_bank alone is the proof: the text
+; survived a clear of the whole visible plane through the window.
 aperture_linear:
-    call direct_lfb_ok
-    or ax,ax
-    jnz aperture_linear_probe
-    call linear_bind_v86
-    or ax,ax
-    jnz aperture_done
-    jmp aperture_failed
-aperture_linear_probe:
     cmp cs:banked_text_allowed,0
     je aperture_linear_direct
     call probe_text_bank
     jc aperture_linear_direct
+    call direct_lfb_ok
+    or ax,ax
+    jz aperture_linear_bank
     call linear_text_isolated
     or ax,ax
     jz aperture_failed
+aperture_linear_bank:
     call linear_use_bank
     or ax,ax
     jz aperture_failed
@@ -649,7 +650,14 @@ aperture_linear_probe:
 aperture_linear_unbind:
     mov cs:banked_text,0
 aperture_linear_direct:
+    call direct_lfb_ok
+    or ax,ax
+    jz aperture_linear_sticky
     call linear_bind_text
+    jmp short aperture_linear_bound
+aperture_linear_sticky:
+    call linear_bind_v86
+aperture_linear_bound:
     or ax,ax
     jnz aperture_done
     jmp aperture_failed
@@ -672,6 +680,37 @@ bank_failed:
     stc
     ret
 select_bank endp
+
+; display_line(line): VBE 4F07h, first displayed line. AX = 1 when accepted.
+; A program interrupted by the timer may have selected a CRTC register.
+public display_line
+display_line proc near
+    push bp
+    mov bp,sp
+    mov bp,[bp+4]
+    save_regs
+    mov cs:bank_result,0
+    mov dx,3d4h
+    in al,dx
+    push ax
+    mov dx,bp
+    xor cx,cx
+    xor bx,bx
+    mov ax,4f07h
+    pushf
+    call cs:old10
+    cmp ax,004fh
+    jne display_line_done
+    mov cs:bank_result,1
+display_line_done:
+    pop ax
+    mov dx,3d4h
+    out dx,al
+    load_regs
+    mov ax,cs:bank_result
+    pop bp
+    ret
+display_line endp
 
 ; C callers use a 64 KiB block number; BIOS uses its advertised granularity.
 public graphics_bank
@@ -1453,6 +1492,9 @@ probe_text_bank proc near
 probe_map:
     mov cs:text_bank,bp
     mov si,4
+    cmp cs:probe_blocks,0
+    je probe_bank
+    mov si,1
 probe_bank:
     mov dx,cs:text_bank
     call select_bank
@@ -1485,9 +1527,16 @@ probe_fill:
     loop probe_fill
     push bp
     xor bp,bp
+    mov bx,cs:probe_blocks
+    or bx,bx
+    jnz probe_clear_bank
     mov bx,word ptr cs:plane_bytes+2
 probe_clear_bank:
+    xor cx,cx
+    cmp cs:probe_blocks,cx
+    jne probe_clear_count
     mov cx,word ptr cs:plane_bytes
+probe_clear_count:
     or bx,bx
     jnz probe_clear_full
     jcxz probe_clear_done
@@ -1542,6 +1591,8 @@ probe_next:
     dec si
     jnz probe_bank
 probe_failed:
+    cmp cs:probe_blocks,0       ; the caller still has its usual bank to try
+    jne probe_exhausted
     cmp cs:text_map,1
     jne probe_exhausted
     mov cs:text_map,0dh

@@ -60,7 +60,7 @@ static int RestoreSurface(void) {
   ClearBytes(&bios_registers, sizeof(bios_registers));
   bios_registers.ax = 0x4f02;
   bios_registers.bx = screen.mode | 0x8000;
-  if (linear_color && screen.physical) {
+  if (linear_color && screen.physical && direct_lfb_ok()) {
     bios_registers.bx |= 0x4000;
   }
   bios(&bios_registers);
@@ -176,6 +176,8 @@ void TransferVideoState(void) {
     record[50] = hardware_mode;
     record[51] = translate_text;
     record[52] = native_mode;
+    record[54] = (u8)pan_limit;
+    record[55] = (u8)(pan_limit >> 8);
     record[53] = 1; /* Text-policy extension; older records leave this zero. */
     if (was_cursor) {
       ShowCursor();
@@ -217,10 +219,12 @@ void TransferVideoState(void) {
         UseSurface(&saved);
         SetTextGeometry(record[16], record[17]);
         text_bank = record[48] | ((u16)record[49] << 8);
+        pan_limit = record[54] | ((u16)record[55] << 8);
         scan_lines = record[18] | ((u16)record[19] << 8);
         hardware_mode = record[50];
       }
       cursor_visible = 0;
+      ForgetPan();
       if (active) {
         if (record[16] && !RestoreSurface()) {
           active = 0;

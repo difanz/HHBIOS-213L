@@ -13,7 +13,8 @@ static union {
 } scratch;
 /* One expanded direct-color scanline, plus the unused end of its last byte. */
 #define LINE_BYTES 1280
-static u8 line_pixels[LINE_BYTES + 28];
+/* The windowed copy of vesa_lfb.asm borrows it between lines. */
+u8 CALL line_pixels[LINE_BYTES + 28];
 u8 CALL raster_lut[128];
 u16 CALL raster_lut_key = 0xffff;
 /* Adjacent cells of one color. The start cell and its pixel origin are fixed
@@ -52,7 +53,7 @@ static void SelectPlane(u16 plane_index) {
 /* One scanline of an already selected solid color. Partial edge bytes
  * latch-read; whole bytes broadcast. */
 static void StatusSpan(u16 x, u16 y, u16 remaining) {
-  u32 offset = MultiplyWide(y, display_pitch) + x / 8;
+  u32 offset = MultiplyWide(y + pan_line, display_pitch) + x / 8;
   while (remaining) {
     volatile u8 FAR* destination = MapFramebufferByte(offset);
     u16 count;
@@ -198,7 +199,7 @@ static void FlushPlanar(u16 width) {
   u16 bytes = (end + 7) / 8;
   u16 first = 255 >> (strip_x & 7);
   u16 last = end & 7 ? (u8)(255 << (8 - (end & 7))) : 255;
-  u32 offset = MultiplyWide(strip_y, display_pitch) + strip_x / 8;
+  u32 offset = MultiplyWide(strip_y + pan_line, display_pitch) + strip_x / 8;
   u16 lines = raster_height * pixel_scale;
   u16 line = 0;
   const u8* source = scratch.strip;
@@ -395,68 +396,79 @@ static void CopyScrollEdges(u16 destination, u16 source, u16 width, u16 shift) {
   }
 }
 
-u16 CALL raster_scroll(u16 first, u16 last, u16 count, u16 down) {
-  u16 height = raster_height * pixel_scale;
+/* The text columns of LINES picture lines. The two ranges may overlap. */
+u16 CALL raster_move(u16 source_line, u16 destination_line, u16 lines) {
   u16 shift = viewport_x & 7;
   u16 width = TEXT_COLS * font_width * pixel_scale / 8 + (shift != 0);
-  u16 lines = (last - first + 1 - count) * height;
+  u16 down = destination_line > source_line;
   u16 row;
-  u16 retained;
-  u32 destination;
-  u32 source;
-  u32 distance = MultiplyWide(count * height, display_pitch);
+  if (!lines || source_line == destination_line) {
+    return 1;
+  }
   if (linear_color) {
-    if (!linear_scroll(first, last, count, down)) {
-      return 0;
-    }
-  } else if (width > sizeof(scratch.scroll_row[0]) || !begin_draw()) {
+    return linear_move(source_line, destination_line, lines);
+  }
+  if (width > sizeof(scratch.scroll_row[0]) || !begin_draw()) {
     return 0;
-  } else {
-    for (row = 0; row < lines; ++row) {
-      destination = MultiplyWide(viewport_y + first * height +
-                                     (down ? lines - row - 1 : row),
-                                 display_pitch) +
-                    viewport_x / 8;
-      source = destination + distance;
-      if (down) {
-        u32 swap = source;
-        source = destination;
-        destination = swap;
-      }
-      if ((source >> 16) == (destination >> 16) &&
-          (u16)source <= 65535U - (width - 1) &&
-          (u16)destination <= 65535U - (width - 1)) {
-        if (!MapFramebufferByte(source)) {
-          break;
-        }
-        if (!down && !shift && width == display_pitch) {
-          /* Rows without a margin are one run up to the end of the bank. */
-          u16 rows = (65535U - (width - 1) - (u16)source) / width + 1;
-          if (rows > lines - row) {
-            rows = lines - row;
-          }
-          raster_latches((u16)destination, (u16)source, rows * width);
-          row += rows - 1;
-        } else if (shift) {
-          CopyScrollEdges((u16)destination, (u16)source, width, shift);
-          raster_latches((u16)destination + 1, (u16)source + 1, width - 2);
-        } else {
-          raster_latches((u16)destination, (u16)source, width);
-        }
-      } else if (!TransferRow(source, width, 0, shift) ||
-                 !TransferRow(destination, width, 1, shift)) {
+  }
+  for (row = 0; row < lines; ++row) {
+    u16 line = down ? lines - row - 1 : row;
+    u32 source =
+        MultiplyWide(source_line + line, display_pitch) + viewport_x / 8;
+    u32 destination =
+        MultiplyWide(destination_line + line, display_pitch) + viewport_x / 8;
+    if ((source >> 16) == (destination >> 16) &&
+        (u16)source <= 65535U - (width - 1) &&
+        (u16)destination <= 65535U - (width - 1)) {
+      if (!MapFramebufferByte(source)) {
         break;
       }
-    }
-    end_draw();
-    if (!active || row != lines) {
-      return 0;
+      if (!down && !shift && width == display_pitch) {
+        /* Rows without a margin are one run up to the end of the bank. */
+        u16 rows = (65535U - (width - 1) - (u16)source) / width + 1;
+        if (rows > lines - row) {
+          rows = lines - row;
+        }
+        raster_latches((u16)destination, (u16)source, rows * width);
+        row += rows - 1;
+      } else if (shift) {
+        CopyScrollEdges((u16)destination, (u16)source, width, shift);
+        raster_latches((u16)destination + 1, (u16)source + 1, width - 2);
+      } else {
+        raster_latches((u16)destination, (u16)source, width);
+      }
+    } else if (!TransferRow(source, width, 0, shift) ||
+               !TransferRow(destination, width, 1, shift)) {
+      break;
     }
   }
-  retained = (last - first + 1 - count) * TEXT_COLS;
+  end_draw();
+  return active && row == lines;
+}
+
+/* Blank whole lines of the picture, side margins included. */
+void CALL raster_clear(u16 y, u16 rows) {
+  if (rows > screen.height - y) {
+    rows = screen.height - y;
+  }
+  if (rows && begin_draw()) {
+    raster_flush();
+    StatusLine(0, y, screen.width, 0, rows);
+    end_draw();
+  }
+}
+
+u16 CALL raster_scroll(u16 first, u16 last, u16 count, u16 down) {
+  u16 height = raster_height * pixel_scale;
+  u16 rows = last - first + 1 - count;
+  u16 top = pan_line + viewport_y + first * height;
+  u16 below = top + count * height;
+  if (!raster_move(down ? top : below, down ? below : top, rows * height)) {
+    return 0;
+  }
   move_cells(PTR(u16, resident_segment, (u16)shadow),
              (first + (down ? count : 0)) * TEXT_COLS,
-             (first + (down ? 0 : count)) * TEXT_COLS, retained);
+             (first + (down ? 0 : count)) * TEXT_COLS, rows * TEXT_COLS);
   return 1;
 }
 
@@ -490,7 +502,7 @@ void CALL raster_cursor(u16 position, u16 lines) {
       ((position >> 8) * raster_height + font_body_height) * pixel_scale -
       height;
   bytes = ((x & 7) + width + 7) / 8;
-  row_start = MultiplyWide(y, display_pitch) + (x >> 3);
+  row_start = MultiplyWide(y + pan_line, display_pitch) + (x >> 3);
   for (plane_index = 0; plane_index < 4 && active; ++plane_index) {
     SelectPlane(plane_index);
     offset = row_start;
@@ -517,7 +529,7 @@ u16 CALL raster_pixel(u16 x, u16 y, u16 color, u16 writing) {
   u16 result = 0;
   u8 mask = 0x80 >> (x & 7), value;
   u8 FAR* framebuffer_byte;
-  u32 offset = MultiplyWide(y, display_pitch) + (x >> 3);
+  u32 offset = MultiplyWide(y + pan_line, display_pitch) + (x >> 3);
   if (linear_color) {
     return linear_pixel(x, y, color, writing);
   }
@@ -562,6 +574,7 @@ void CALL raster_read(u16 plane_index, u32 offset, u16 segment, u16 destination,
   if (!begin_draw()) {
     return;
   }
+  offset += MultiplyWide(pan_line, display_pitch);
   WritePortWord(0x3ce, 4 | (plane_index << 8));
   while (count) {
     source = MapFramebufferByte(offset);

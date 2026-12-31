@@ -167,6 +167,9 @@ void CALL install_paint(void);
 u16 CALL dispatch(void);
 void CALL tick(void);
 u16 CALL graphics_bank(u16 block);
+/* Picture lines counted from the start of video memory. */
+u16 CALL raster_move(u16 source, u16 destination, u16 lines);
+void CALL raster_clear(u16 y, u16 rows);
 u16 CALL raster_scroll(u16 first, u16 last, u16 count, u16 down);
 void CALL raster_cursor(u16 position, u16 lines);
 void CALL raster_status_edge(u16 y, u16 color);
@@ -177,6 +180,12 @@ void CALL raster_read(u16 plane, u32 offset, u16 segment, u16 destination,
 u16 CALL lfb_load(u32 source, u8* destination, u16 bytes);
 void CALL lfb_a20(void);
 void CALL linear_prepare(void);
+/* Added to every logical pixel line; see vesa_pan.c. */
+extern u16 CALL pan_line;
+extern u16 CALL probe_blocks; /* one text bank to try, or 0 */
+extern u8 CALL aperture_alias; /* 0xff until the text aperture is known */
+u16 CALL display_line(u16 line);
+u16 CALL direct_lfb_ok(void);
 u16 CALL linear_use_bank(void);
 u16 CALL linear_bind_text(void);
 u16 CALL linear_text_isolated(void);
@@ -185,7 +194,7 @@ void CALL note_direct_window(u16 far_off, u16 far_seg, u16 bank, u16 lfb);
 u16 CALL linear_row(u16 x, u16 y, const u8* pixels, u16 bytes);
 extern u32 CALL linear_palette[16];
 extern u8 CALL linear_bpp_bytes;
-u16 CALL linear_scroll(u16 first, u16 last, u16 count, u16 down);
+u16 CALL linear_move(u16 source, u16 destination, u16 lines);
 void CALL linear_cursor(u16 position, u16 lines);
 u16 CALL linear_pixel(u16 x, u16 y, u16 color, u16 writing);
 void CALL linear_read(u32 offset, u16 segment, u16 destination, u16 count);

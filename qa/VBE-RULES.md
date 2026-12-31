@@ -97,7 +97,9 @@ Saved state does not include pixel
 memory, just as the underlying VBE service does not save it. Successful external
 bank, stride or display-start changes also relinquish console ownership,
 including VBE 3.0 scheduled and stereoscopic display-start operations. Read-only
-queries retain ownership. The input subfunction determines this policy; the
+queries retain ownership. The console scrolls with 4F07h itself; it returns the
+display start to line zero before it forwards any call from 4F04h up, so callers
+never see that. The input subfunction determines this policy; the
 returned BX from 4F06h contains bytes per scanline, not a subfunction number.
 The text and mouse cursors are erased before a layout change, while their original bank
 and stride are valid. Failed BIOS calls restore ownership and the cursor unless

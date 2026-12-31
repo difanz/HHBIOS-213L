@@ -12,7 +12,7 @@
 
 public lfb_bytes, lfb_load, lfb_a20, linear_prepare, linear_use_bank
 public linear_row, linear_hline, linear_palette, linear_bpp_bytes, cur_bank
-public linear_scroll, linear_cursor, linear_pixel, linear_read
+public linear_move, linear_cursor, linear_pixel, linear_read
 public linear_text_isolated, linear_bind_text
 public note_direct_window, direct_lfb_ok
 public have_bank, linear_bind_v86
@@ -21,7 +21,7 @@ extrn active:byte, display_pitch:word, viewport_x:word, viewport_y:word
 extrn font_width:word, pixel_scale:word, raster_height:word, text_rows:word
 extrn font_body_height:word, screen:byte, begin_draw:near, end_draw:near
 extrn banked_text:byte, page_bytes:word, page_count:word, plane_bytes:dword
-extrn raster_lut_key:word
+extrn raster_lut_key:word, pan_line:word, line_pixels:byte
 extrn old10:dword, bank_step:word
 
 lfb_bytes dd 0
@@ -35,10 +35,7 @@ pixsz  dw 2
 counting db 0
 probe  dd 0
 line_bytes dw 0
-row_px dw 0
-pix_lines dw 0
 origin dd 0
-distance dd 0
 pix    dd 0
 text_saved dw 0
 linear_bpp_bytes db 2
@@ -304,6 +301,12 @@ use_pages:
     xor ax,ax
     ret
 use_read:
+    call direct_lfb_ok
+    or ax,ax
+    jnz use_linear
+    inc ax                      ; the window serves everything
+    ret
+use_linear:
     push 4
     push offset pix
     push dword ptr screen+24
@@ -578,8 +581,10 @@ wr_no:
 win_room endp
 
 ; CX = bytes. counting = 0 reads the window into the linear dest buffer.
-; Otherwise both ends are framebuffer offsets. A 256-byte stack scratch
-; keeps a scroll from needing the flat selector.
+; Otherwise both ends are framebuffer offsets, and line_pixels carries the
+; bytes between two window positions. Selecting them is a BIOS call, trapped
+; under EMM386, so a chunk is as long as that buffer allows.
+MOVE_BYTES equ 1280
 bank_move proc near
     push bx
     push si
@@ -589,9 +594,10 @@ bank_move proc near
     mov eax,src
     sub eax,dword ptr screen+24
     mov soff,eax
+    mov eax,dest
+    mov pix,eax                 ; a read stores through a copy of dest
     cmp counting,0
     je bm_read
-    mov eax,dest
     sub eax,dword ptr screen+24
     mov boff,eax
 bm_pair:
@@ -599,9 +605,9 @@ bm_pair:
     jz bm_ok
     push cx
     mov ax,cx
-    cmp ax,256
+    cmp ax,MOVE_BYTES
     jbe bm_pa
-    mov ax,256
+    mov ax,MOVE_BYTES
 bm_pa:
     mov di,word ptr soff
     call win_room
@@ -618,28 +624,19 @@ bm_pa:
     mov eax,pix
     mov boff,eax
     jc bm_pop
-    mov si,di
-    mov dx,es
-    sub sp,256
-    mov di,sp
     push ds
-    mov ds,dx
-    push ss
+    push es
+    pop ds
+    push cs
     pop es
-    mov cx,bp
-    cld
-    rep movsb
+    mov si,di
+    mov di,offset line_pixels
+    call bank_copy
     pop ds
     call bank_place
-    jc bm_unw
-    mov si,sp
-    mov cx,bp
-    push ds
-    push ss
-    pop ds
-    rep movsb
-    pop ds
-    add sp,256
+    jc bm_pop
+    mov si,offset line_pixels
+    call bank_copy
     movzx eax,bp
     add soff,eax
     add boff,eax
@@ -649,30 +646,32 @@ bm_pa:
 bm_read:
     test cx,cx
     jz bm_ok
-    push cx
     mov eax,soff
     mov boff,eax
     call bank_place
-    pop cx
     jc bm_bad
-    mov si,di
-    mov ax,es
+    mov ax,cx
+    call win_room
+    jc bm_bad
+    mov bp,ax
+    push cx
     push ds
-    mov ds,ax
-    mov eax,dest
+    mov si,di
+    mov eax,pix                 ; before DS leaves the driver
+    push es
+    pop ds
     mov di,ax
     and di,0fh
     shr eax,4
     mov es,ax
-    cld
-    movsb
+    call bank_copy
     pop ds
-    add soff,1
-    add dest,1
-    dec cx
+    movzx eax,bp
+    add soff,eax
+    add pix,eax
+    pop cx
+    sub cx,bp
     jmp bm_read
-bm_unw:
-    add sp,256
 bm_pop:
     pop cx
 bm_bad:
@@ -692,6 +691,18 @@ bm_ok:
     mov ax,1
     ret
 bank_move endp
+
+; DS:SI to ES:DI, BP bytes. Uses CX.
+bank_copy proc near
+    cld
+    mov cx,bp
+    shr cx,2
+    rep movsd
+    mov cx,bp
+    and cx,3
+    rep movsb
+    ret
+bank_copy endp
 
 bank_chunk proc near
     mov eax,dest
@@ -825,6 +836,7 @@ xy_dest proc near
     push cx
     push ax
     mov ax,bx
+    add ax,pan_line
     mul display_pitch
     add ax,word ptr screen+24
     adc dx,word ptr screen+26
@@ -1177,96 +1189,76 @@ cu_off:
     ret
 linear_cursor endp
 
-linear_scroll proc near
+; linear_move(source line, destination line, lines): the text columns of whole
+; picture lines, counted from the start of video memory. Overlap is allowed.
+linear_move proc near
     push bp
     mov bp,sp
-    mov cx,pixel_scale
-    or cx,cx
-    jnz sl_sc
-    inc cx
-sl_sc:
     mov ax,font_width
-    mul cx
+    mul pixel_scale
     mov bx,80
     mul bx
     mov bl,linear_bpp_bytes
     xor bh,bh
     mul bx
     or dx,dx
-    jnz sl_no
+    jnz lm_no
     or ax,ax
-    jz sl_no
+    jz lm_no
     mov line_bytes,ax
-    mov ax,raster_height
-    mul cx
-    mov row_px,ax
-    mov ax,[bp+6]
-    sub ax,[bp+4]
-    inc ax
-    sub ax,[bp+8]
-    mul row_px
-    mov pix_lines,ax
-    mov ax,[bp+8]
-    mul row_px
-    mul display_pitch
-    mov word ptr distance,ax
-    mov word ptr distance+2,dx
-    mov ax,[bp+4]
-    mul row_px
-    add ax,viewport_y
-    mov bx,ax
-    mov ax,viewport_x
-    call xy_dest
-    mov eax,dest
+    movzx eax,viewport_x
+    movzx edx,linear_bpp_bytes
+    mul edx
+    add eax,dword ptr screen+24
     mov origin,eax
     call begin_draw
     or ax,ax
-    jz sl_no
-    mov cx,pix_lines
-    jcxz sl_done
-sl_row:
-    mov ax,pix_lines
-    sub ax,cx
-    cmp word ptr [bp+10],0
-    je sl_idx
-    mov ax,cx
-    dec ax
-sl_idx:
+    jz lm_no
+    mov cx,[bp+8]
+    jcxz lm_done
+lm_line:
+    mov bx,[bp+8]
+    sub bx,cx
+    mov ax,[bp+6]
+    cmp ax,[bp+4]
+    jbe lm_index
+    mov bx,cx                   ; moving down: last line first
+    dec bx
+lm_index:
+    mov ax,[bp+4]
+    add ax,bx
+    mul display_pitch
+    add ax,word ptr origin
+    adc dx,word ptr origin+2
+    mov word ptr src,ax
+    mov word ptr src+2,dx
+    mov ax,[bp+6]
+    add ax,bx
     mul display_pitch
     add ax,word ptr origin
     adc dx,word ptr origin+2
     mov word ptr dest,ax
     mov word ptr dest+2,dx
-    add ax,word ptr distance
-    adc dx,word ptr distance+2
-    mov word ptr src,ax
-    mov word ptr src+2,dx
-    cmp word ptr [bp+10],0
-    je sl_copy
-    mov eax,dest
-    xchg eax,src
-    mov dest,eax
-sl_copy:
     push cx
     mov cx,line_bytes
     mov counting,1
     call copy_bytes
     pop cx
     or ax,ax
-    jz sl_fail
-    loop sl_row
-sl_done:
+    jz lm_fail
+    loop lm_line
+lm_done:
     call end_draw
     mov ax,1
-    jmp short sl_ret
-sl_fail:
+    jmp short lm_ret
+lm_fail:
     call end_draw
-sl_no:
+lm_no:
     xor ax,ax
-sl_ret:
+lm_ret:
     pop bp
     ret
-linear_scroll endp
+linear_move endp
 
 ; Write path only. AH=0Dh readback is omitted so the resident image fits.
 linear_pixel proc near
@@ -1314,7 +1306,10 @@ linear_read proc near
     movzx eax,word ptr [bp+10]
     add edx,eax
     mov dest,edx
-    mov eax,dword ptr screen+24
+    movzx eax,pan_line
+    movzx edx,display_pitch
+    mul edx
+    add eax,dword ptr screen+24
     add eax,[bp+4]
     mov src,eax
     mov cx,[bp+12]

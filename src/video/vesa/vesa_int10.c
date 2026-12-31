@@ -76,6 +76,7 @@ static void DispatchHhbiosRequest(void) {
   u16 text_position = request.dx;
   switch (request.ax & 255) {
     case 6:
+      HoldPictureHome();
       request.ax = 0x0f12;
       request.bx = (text_rows << 8) | 4;
       request.cx = (raster_height << 8) | (text_rows + 1);
@@ -170,6 +171,9 @@ static int VbeCallMovesDisplay(u16 subfunction) {
 
 /* AH=4Fh. */
 static void DispatchVbe(u16 subfunction) {
+  if (subfunction > 3 || (subfunction == 2 && (request.bx & 0x8000))) {
+    ResetPan();
+  }
   if (subfunction == 4) {
     TransferVideoState();
   } else if (subfunction == 2) {

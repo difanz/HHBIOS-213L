@@ -30,6 +30,16 @@ static void OneCell(void) {
   Idle();
 }
 static void Scroll(void) { Video(0x0601, 0x0700, 0, 0x184f); }
+/* One line of output with its pixels: the paint that a listing repeats. */
+static void ScrolledLine(void) {
+  unsigned i;
+  Scroll();
+  for (i = 0; i < 70; ++i) {
+    text[24 * 80 + i] = 0x0741 + (i + phase) % 26;
+  }
+  ++phase;
+  Idle();
+}
 static void AsciiPage(void) {
   unsigned i;
   for (i = 0; i < 2000; ++i) {
@@ -97,6 +107,7 @@ int main(void) {
   Measure(out, "SCROLL", Scroll);
   Measure(out, "DOS_LINE", DosLine);
   Measure(out, "ASCII_PAGE", AsciiPage);
+  Measure(out, "SCROLLED_LINE", ScrolledLine);
   Measure(out, "HANZI_PAGE", HanziPage);
   return fclose(out) != 0;
 }
