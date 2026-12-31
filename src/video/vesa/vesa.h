@@ -118,6 +118,7 @@ extern u8 CALL mode_selected; /* an explicit /M was given */
 extern u8 CALL banked_text_allowed;
 extern u8 CALL active;
 extern u8 CALL busy;
+extern u8 CALL xms_depth; /* calls in progress inside the XMS driver */
 extern u8 CALL policy;
 extern u8 CALL hanzi;
 extern u8 CALL traditional;

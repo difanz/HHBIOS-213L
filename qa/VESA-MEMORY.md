@@ -96,10 +96,10 @@ The 2096-byte pin stays. These are the rules for any other buffer.
 
 ## What stays conventional
 
-HIMEM `AH=0Bh` is not reentrant. IRQ0 calls `tick`, and `tick` calls
+XMS `AH=0Bh` need not be reentrant. IRQ0 calls `tick`, and `tick` calls
 `RefreshConsole`, while a foreground program may already be inside
-HIMEM. The keyboard service (`AX` query while `busy` is set) is
-narrower: it points `D_B800` at `text_transfer` and scans with no C
+the driver. `RefreshConsole` therefore returns while `xms_depth` is not
+zero. The keyboard service (`AX` query while `busy` is set) is narrower: it points `D_B800` at `text_transfer` and scans with no C
 stack and no manager call. Replacing that snapshot with an XMS move
 would run HIMEM from that query. A chunked bounce does not help,
 because the scan treats the buffer as a text segment and walks all

@@ -50,6 +50,7 @@ u8 cursor_on = 1;
 u8 cursor_visible;
 u8 blink = 1;
 static u16 cursor_position;
+static u8 cursor_tick; /* low byte of 0040:006C when MoveCursor last drew */
 u16 cursor_shape = 0x0d0e;
 /* BIOS text output stores to B800 and paints at most once per timer tick, as
  * a text adapter would show it. The first call after a quiet tick paints at
@@ -159,6 +160,12 @@ void MoveCursor(u16 page, u16 position) {
        mouse_covers(position))) {
     return;
   }
+  /* Draw the caret at most once per tick. The timer places the last one. */
+  if (ReadBdaByte(0x6c) == cursor_tick) {
+    paint_pending = 1;
+    return;
+  }
+  cursor_tick = ReadBdaByte(0x6c);
   /* Erase and draw under one graphics mapping. The BDA update must survive
    * even when the adapter rejects that mapping and disables rendering. */
   if (begin_draw()) {
@@ -201,6 +208,11 @@ static void RefreshConsole(u16 show_cursor) {
   u16 changed;
   u8 started;
   if (!active || !text_ready()) {
+    return;
+  }
+  /* A glyph fetch must not reenter the XMS driver. The next tick retries. */
+  if (xms_depth) {
+    paint_pending = 1;
     return;
   }
   started = ReadBdaByte(0x6c);

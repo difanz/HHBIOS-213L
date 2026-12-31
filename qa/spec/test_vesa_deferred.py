@@ -83,6 +83,10 @@ class Console:
     def text(self):
         return bytes(self.machine.uc.mem_read(0xb8000, 4000))
 
+    def picture_with_caret(self):
+        self.sync()
+        return [bytes(plane[:25 * 23 * PITCH]) for plane in self.memory.planes]
+
     def picture(self):
         """Pixels of the text rows with the caret removed."""
         self.call(AX=0x0100, CX=0x2000)
@@ -110,6 +114,23 @@ def test_burst_paints_first_character_and_then_waits_for_the_tick(console):
     console.tick()
     console.tick()
     assert console.refreshes == 2
+
+
+def test_caret_moves_draw_once_per_tick(console):
+    draws = []
+    entry = 0x10000 + console.machine.symbols['raster_cursor']
+    console.machine.uc.hook_add(UC_HOOK_CODE, lambda *unused: draws.append(1), begin=entry, end=entry)
+    console.advance(3)
+    for column in range(10, 20):
+        console.call(AX=0x0200, BX=0, DX=0x0500 | column)
+    assert len(draws) == 2, 'the first move erases and draws at once'
+    assert console.machine.uc.mem_read(0x450, 2) == bytes((19, 5))
+    burst = console.picture_with_caret()
+    console.advance(3)
+    console.call(AX=0x0200, BX=0, DX=0)
+    console.advance(3)
+    console.call(AX=0x0200, BX=0, DX=0x0513)
+    assert console.picture_with_caret() == burst
 
 
 @pytest.mark.parametrize('function', [0x0d00, 0x1500, 0x1412])

@@ -12,6 +12,9 @@ once and a burst does not repaint per character. Otherwise the timer hook
 paints on its next tick. After a slow paint the foreground gets at least as
 many ticks as the paint used.
 
+`AH=02h` draws the caret at once, but only the first time in a tick. The timer
+places it after that.
+
 These calls paint first when output is pending: AH=0Ch, 0Dh, 15h, 4Fh and the
 capture calls `AX=1408h`, `140Fh`, `1412h`, `1414h`. `AX=1500h` is the explicit
 synchronizer for tests and tools.
@@ -55,29 +58,33 @@ painting:
 | DOS line of output | 31891 | 2130 | 230685 | 1791 |
 | Changed cell + `AX=1500h` | 4514 | 886 | 10630 | 1584 |
 | `AX=1500h`, nothing changed | 4394 | 646 | 9692 | 1157 |
-| Move caret | 112 | 206 | 113 | 164 |
+| Move caret | 112 | 12 | 113 | 12 |
 | Full ASCII page + `AX=1500h` | 104357 | 41193 | 230685 | 89877 |
 | Full Chinese page + `AX=1500h` | 164775 | 98865 | 288356 | 149082 |
 
-The first three rows are the time the caller waits. Their pixels are painted
-later, at most once per tick. The caret is slower because all modes now share
-the C cursor routine. DOSBox-X models neither ISA nor PCI video wait states;
+For teletype, scrolling, DOS output and the caret, the table shows the time the
+caller waits. Their pixels are painted later, at most once per tick. DOSBox-X models neither ISA nor PCI video wait states;
 real cards were not measured.
 
 ## Size
 
 | | Before | After |
 | --- | ---: | ---: |
-| File | 65015 | 61656 |
-| Resident, direct color (`resident_end`) | 52487 | 49133 |
-| Resident, banked text (`image_end`) | 60688 | 57328 |
-| Free below the COM limit | 9 | 3368 |
+| File | 65015 | 62005 |
+| Resident, direct color (`resident_end`) | 52487 | 49359 |
+| Resident, banked text (`image_end`) | 60688 | 57552 |
+| Free below the COM limit | 9 | 3019 |
 
 ## Limits
 
 - A glyph that is not cached is fetched with an XMS or EMS move, also when the
-  timer paints. This was already so for programs that write B800 directly;
-  deferred painting makes it more common. The driver does not detect that the
-  foreground is inside the memory manager.
+  timer paints. XMS block moves need not be reentrant (Jemm before 5.70 was
+  not), so `hook_xms` counts the calls in progress and `RefreshConsole` waits
+  for a tick outside them. If another program hooked the driver later and is
+  still there, VESA.COM refuses to unload. With the font in EMS there is no
+  such guard: hooking INT 67h would hide the `EMMXXXX0` name that programs look
+  for at its segment.
+- `READ5.COM` also calls XMS from the timer when VGA, EGA or HGA refreshes text
+  written to B800. That path has no guard.
 - Output followed by `CLI`/`HLT` with no further tick may stay unpainted
   after its first character.

@@ -31,6 +31,7 @@ extrn font_segment:word, font_offset:word, active:byte, busy:byte, traditional:b
 extrn direct:byte
 extrn prompt_notify:byte
 extrn font_open:near, font_close:near
+extrn font_kind:word, font_entry:dword
 extrn font_sync:near, font_custom:byte
 extrn font_name:byte, font_draw:near
 extrn font_selected:byte
@@ -45,6 +46,10 @@ handled dw 0
 keyboard_service_segment dw 0
 keyboard_service db 0
 return_depth db 0
+public xms_depth, xms_site, xms_chain, xms_hook, xms_unhook, hook_xms
+xms_depth db 0
+xms_site dd 0                   ; patched entry point, or zero
+xms_chain dd 0
 public policy, hanzi, shadow, frame_alias_offset
 hanzi db 1
 D_B800 dw 0b800h
@@ -333,6 +338,8 @@ int2f_handler proc far
     ; not release our return frames, including nested status notifications.
     cmp cs:return_depth,0
     jne unload_busy
+    call xms_unhook
+    jc unload_busy
     mov cs:busy,1
     pushad
     push ds
@@ -379,6 +386,58 @@ unload_busy:
     popf
     iret
 int2f_handler endp
+
+; Counts calls in progress inside the XMS driver. Its block move need not be
+; reentrant, so RefreshConsole must not fetch a glyph from an interrupt that
+; arrived during one. The first five bytes are the hook point that the XMS
+; specification requires, for the next program that hooks the driver.
+xms_hook proc far
+    db 0ebh,3,90h,90h,90h       ; JMP SHORT $+5
+    inc cs:xms_depth
+    call cs:xms_chain
+    pushf
+    dec cs:xms_depth
+    popf
+    ret
+xms_hook endp
+
+; Remove the hook. CF=1 if another program hooked after us; then neither the
+; hook nor this image can go. Preserves all registers but the flags.
+xms_unhook proc near
+    push ax
+    push di
+    push es
+    les di,cs:xms_site
+    mov ax,es
+    or ax,di
+    jz xms_unhooked             ; also clears CF
+    cmp word ptr cs:xms_hook,03ebh
+    jne xms_hook_kept
+    cmp byte ptr es:[di],0eah
+    jne xms_hook_kept
+    cmp word ptr es:[di+1],offset xms_hook
+    jne xms_hook_kept
+    mov ax,cs
+    cmp es:[di+3],ax
+    jne xms_hook_kept
+    pushf
+    cli
+    mov word ptr es:[di],03ebh
+    mov word ptr es:[di+2],9090h
+    mov byte ptr es:[di+4],90h
+    mov word ptr cs:xms_site,0
+    mov word ptr cs:xms_site+2,0
+    popf
+    clc
+    jmp short xms_unhooked
+xms_hook_kept:
+    stc
+xms_unhooked:
+    pop es
+    pop di
+    pop ax
+    ret
+xms_unhook endp
 
 public bios
 bios proc near
@@ -1764,6 +1823,7 @@ hook_vector:
     add si,4
     int 21h
     loop hook_vector
+    call hook_xms
     call mouse_resume
     mov busy,0
     cmp prompt_notify,0
@@ -1824,6 +1884,40 @@ no_font20:
 no_emm:
     mov dx,offset msg_emm
     jmp install_error
+
+; Hook the XMS driver as its specification describes: follow the far jumps of
+; earlier hooks to the short jump, and replace that. DS = resident copy.
+hook_xms proc near
+    cmp font_kind,1
+    jne xms_not_hooked
+    les di,font_entry
+    mov cx,16
+find_xms_entry:
+    cmp word ptr es:[di],03ebh
+    je patch_xms_entry
+    cmp byte ptr es:[di],0eah
+    jne xms_not_hooked
+    les di,es:[di+1]
+    loop find_xms_entry
+xms_not_hooked:
+    ret
+patch_xms_entry:
+    lea ax,[di+5]
+    mov word ptr xms_chain,ax
+    mov word ptr xms_chain+2,es
+    pushf
+    cli
+    mov byte ptr es:[di],0eah
+    mov word ptr es:[di+1],offset xms_hook
+    mov es:[di+3],ds
+    popf
+    ; An entry point in ROM keeps its bytes: leave xms_site zero.
+    cmp byte ptr es:[di],0eah
+    jne xms_not_hooked
+    mov word ptr xms_site,di
+    mov word ptr xms_site+2,es
+    ret
+hook_xms endp
 
 ; EMM386, JEMM386 and JEMMEX all publish this device name and answer AH=40h.
 ; DOSBox ems=true does the same and does not set CR0.PE. A missing manager

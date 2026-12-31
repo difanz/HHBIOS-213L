@@ -901,6 +901,7 @@ def test_cursor_move_batches_banks_and_retains_logical_position(vesa_driver, fai
     machine.run(AX=0x0100, CX=0x0d0e)
     banks.clear()
     failure = wanted_failure
+    machine.uc.mem_write(0x46c, b'\1')
     # Flat memory has no planes, so four XOR passes cancel: observe the stores.
     writes = []
     machine.uc.hook_add(UC_HOOK_MEM_WRITE,
