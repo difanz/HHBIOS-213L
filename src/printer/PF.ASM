@@ -188,4 +188,3 @@ NORMAL		DB	'»Ö¸´Õý³£´òÓ¡!',7,13,10,'$'
 
 SEG_A		ENDS
 		END	START
-

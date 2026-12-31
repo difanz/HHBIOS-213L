@@ -34,4 +34,3 @@ NOLX	DB	'没有安装联想库!',7,13,10,'$'
 
 CSEG	ENDS
 	END	START
-

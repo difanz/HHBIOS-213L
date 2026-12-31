@@ -1977,4 +1977,3 @@ NOGW		DB	'没有文件 GWINT10K.COM !',7,13,10,'$'
 
 SEG_A		ENDS
 		END	START
-

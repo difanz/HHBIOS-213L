@@ -580,4 +580,3 @@ QUIT		DB	'退出屏幕拷贝模块,恢复原INT5中断.',7,13,10,'$'
 
 SEG_A		ENDS
 		END	START
-

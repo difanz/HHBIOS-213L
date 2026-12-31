@@ -22,4 +22,3 @@ L_S1:           LODSB                           ;取中断号
                 MOV     AX,252FH                ;建中断
                 INT     21H
 
-

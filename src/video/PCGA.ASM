@@ -237,4 +237,3 @@ D_ERR		DB	'¸ñÊ½:PCGA a¡û©¼',13,10
 
 SEG_A		ENDS
 		END	START
-

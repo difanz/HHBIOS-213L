@@ -7,8 +7,22 @@
 | `video/vesa/` | `VESA.COM`: C policy and rendering, assembly entry points |
 | `font/`, `input/`, `printer/`, `commands/`, `setup/` | See the main README |
 
-Uppercase `.ASM` and `.INC` files are GB2312/GBK with CRLF line ends. Edit them
-as bytes. Lowercase files are ASCII or UTF-8.
+## Text encoding
+
+| Files | Encoding | Line ends |
+| --- | --- | --- |
+| Uppercase `.ASM`, `.INC` | Strict GB2312, no GBK extension | CRLF, no `^Z` at the end |
+| Lowercase sources | ASCII; UTF-8 in `setup/` | LF |
+
+- `make check` runs `tools/check-encoding.py`, which reports the file and line of
+  a violation. It rejects a file saved as UTF-8 and half of a Chinese character.
+- `.gitattributes` keeps Git from converting the GB2312 files. To read their
+  diffs as UTF-8, run this once per clone:
+  `git config diff.gb2312.textconv "iconv -f GB2312 -t UTF-8"`
+- In comments, write a CP437 code in hex, or use the GB2312 frame character for
+  single lines. A raw CP437 byte is half of a Chinese character to an editor.
+- The build converts `setup/*.c` and `docs/README.DOS` to GB2312, so they may
+  use only characters that GB2312 has.
 
 ## Shared parts of the legacy modules
 

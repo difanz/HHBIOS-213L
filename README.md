@@ -38,7 +38,7 @@ CPU 目标只改变实际编译的代码。纯汇编模块可能完全相同，W
 
 ## 编码
 
-`src/` 里的 `.ASM`、`.INC` 是 GB2312/GBK。按字节编辑，别另存成 UTF-8。
+`src/` 里的 `.ASM`、`.INC` 是严格的 GB2312，CRLF 换行。用能识别 GB2312 的编辑器修改，别另存成 UTF-8；`make check` 会检查编码。
 `src/video/vesa/` 等小写文件名的源码使用 ASCII。模块划分、共用的 `.INC` 和修改旧代码的规则见 [源码说明](src/README.md)。
 
 ## 安装设置

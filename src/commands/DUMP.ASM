@@ -455,4 +455,3 @@ D_BUF	EQU	$				;¶Á³öÇø
 
 SEG_A		ENDS
 		END	START
-

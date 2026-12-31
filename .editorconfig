@@ -1,0 +1,16 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+# GB2312. EditorConfig has no name for it, so select it in the editor
+# before saving; tools/check-encoding.py rejects a UTF-8 copy.
+[*.{ASM,INC}]
+charset = unset
+end_of_line = crlf
+
+[tools/jwasm-m510.patch]
+end_of_line = unset
+insert_final_newline = unset

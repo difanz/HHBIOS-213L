@@ -34,4 +34,3 @@ NOCZ	DB	'没有安装外部词组!',7,13,10,'$'
 
 CSEG	ENDS
 	END	START
-

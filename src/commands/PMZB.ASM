@@ -324,4 +324,3 @@ D_YJCZ		DB	'屏幕坐标定位程序已经调入!',7,13,10,'$'
 
 CSEG		ENDS
 		END	START
-

@@ -1036,4 +1036,3 @@ D_LINE	EQU	$+64+1024		;行首地址存放区
 
 CSEG		ENDS
 		END	START
-

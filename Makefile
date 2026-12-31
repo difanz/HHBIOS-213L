@@ -1,5 +1,5 @@
 # HHBIOS-213L — DOS .COM modules built with JWasm and Open Watcom C.
-# Legacy assembly sources are GB2312/GBK: do not convert them to UTF-8.
+# Legacy assembly sources are GB2312: do not convert them to UTF-8.
 # See src/README.md for the module layout.
 #
 # Requires a JWasm built with tools/jwasm-m510.patch applied
@@ -28,7 +28,7 @@ BUILD_SCRIPTS := tools/watcom-env.sh tools/source-tree.sh tools/cpu-target.sh
 PRINT_READERS := $(addprefix $(BUILD)/,READ24.COM READ32.COM READ40.COM)
 vpath %.ASM $(SOURCE_DIRS)
 
-.PHONY: all clean check setup variants qa-smoke qa-test qa-dos qa-application qa-all qa-mutate
+.PHONY: all clean check check-encoding setup variants qa-smoke qa-test qa-dos qa-application qa-all qa-mutate
 QA_PYTHON ?= python3
 
 all: $(COMS) $(BUILD)/VESA.COM $(PRINT_READERS) $(BUILD)/README
@@ -80,9 +80,13 @@ $(PRINT_READERS): $(SRC)/font/print_font.c $(SRC)/font/print_font.asm $(SRC)/fon
 	JWASM="$(JWASM)" bash tools/build-print-reader.sh "$(patsubst READ%.COM,%,$(@F))" "$@" "$(SRC)"
 
 # Confirm every assembly and mixed-language module produced a non-empty COM.
-check: all
+check: all check-encoding
 	@bash tools/check-coms.sh "$(SRC)" "$(BUILD)"
 	@for module in $(BUILD)/VESA.COM $(PRINT_READERS); do test -s "$$module" || exit 1; done
+
+# Strict GB2312 and CRLF for .ASM/.INC, UTF-8 and LF for the rest.
+check-encoding:
+	python3 tools/check-encoding.py
 
 clean:
 	rm -rf $(BUILD)

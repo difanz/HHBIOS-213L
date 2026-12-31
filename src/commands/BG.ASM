@@ -329,28 +329,28 @@ L_460:
 		MOV	DL,' '
 		CMP	D_B,1			;±ÕÊ½=1,¿ªÊ½=2
 		JNZ	L_481
-		MOV	DL,0C7H 		;'Ç'
+		MOV	DL,0C7H 		;'Ë«Êúµ¥ÓÒ'
 		CMP	D_C,0
 		JNZ	L_481
-		MOV	DL,0C3H 		;'Ã'
+		MOV	DL,0C3H 		;'©À'
 L_481:
 		CALL	S_XSDL			;ÏÔÊ¾
 
 		MOV	CX,1			;À¸ºÅ
 L_490:
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 		CMP	CL,D_LM
 		JZ	L_491
-		MOV	DL,0C5H 		;'Å'
+		MOV	DL,0C5H 		;'©à'
 		JMP	SHORT L_492
 L_491:
 		CMP	D_B,1			;=1±ÕÊ½
 		JNZ	L_500
-		MOV	DL,0B6H 		;'¶'
+		MOV	DL,0B6H 		;'Ë«Êúµ¥×ó'
 		CMP	D_C,1			;=1¼Ó´Ö
 		JZ	L_492
-		MOV	DL,0B4H 		;'´'
+		MOV	DL,0B4H 		;'©È'
 L_492:
 		CALL	S_XSDL			;ÏÔÊ¾
 L_500:
@@ -387,10 +387,10 @@ L_512:
 		MOV	DL,' '
 		CMP	D_B,1			;±ÕÊ½?
 		JNZ	L_531
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CMP	D_C,1
 		JZ	L_531
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 L_531:
 		CALL	S_XSDL
 		MOV	CX,1
@@ -405,17 +405,17 @@ L_540:
 		CALL	S_XSDL			;ÏÔÊ¾ÐòºÅ¸öÎ»
 		CMP	CL,D_LM
 		JZ	L_550
-		MOV	DL,0B3H 		;ÏÔÊ¾'³'
+		MOV	DL,0B3H 		;ÏÔÊ¾'©¦'
 		CALL	S_XSDL
 		INC	CX
 		JMP	SHORT L_540
 L_550:
 		CMP	D_B,1			;=1±ÕÊ½
 		JNZ	L_560
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CMP	D_C,1
 		JZ	L_551
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 L_551:
 		CALL	S_XSDL
 L_560:
@@ -499,7 +499,7 @@ L_720:
 		XOR	DL,DL
 		MOV	AH,2
 		INT	10H
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CALL	S_XSDL
 		PUSH	DX
 		INC	DH
@@ -507,7 +507,7 @@ L_720:
 		MOV	AH,2
 		INT	10H
 		POP	DX
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CALL	S_XSDL
 		JMP	SHORT L_730
 L_722:
@@ -517,7 +517,7 @@ L_722:
 		MOV	AH,2
 		INT	10H
 		PUSH	DX
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 		CALL	S_XSDL
 		POP	DX
 		PUSH	DX
@@ -525,7 +525,7 @@ L_722:
 		MOV	AH,2
 		INT	10H
 		POP	DX
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 		CALL	S_XSDL
 L_730:
 		CMP	D_M[BX-1],'X'
@@ -539,7 +539,7 @@ L_730:
 		XOR	DL,DL
 		MOV	AH,2
 		INT	10H
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CALL	S_XSDL
 		PUSH	DX
 		INC	DH
@@ -547,9 +547,9 @@ L_730:
 		MOV	AH,2
 		INT	10H
 		POP	DX
-		MOV	DL,0C7H 		;'Ç'
+		MOV	DL,0C7H 		;'Ë«Êúµ¥ÓÒ'
 		CALL	S_XSDL
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 		JMP	SHORT L_740
 L_733:
@@ -559,7 +559,7 @@ L_733:
 		MOV	AH,2
 		INT	10H
 		PUSH	DX
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 		CALL	S_XSDL
 		POP	DX
 		PUSH	DX
@@ -567,9 +567,9 @@ L_733:
 		MOV	AH,2
 		INT	10H
 		POP	DX
-		MOV	DL,0C3H 		;'Ã'
+		MOV	DL,0C3H 		;'©À'
 		CALL	S_XSDL
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 L_740:
 		CMP	D_M[BX-1],'D'
@@ -597,17 +597,17 @@ L_742:
 		MOV	AH,2
 		INT	10H
 		POP	DX
-		CMP	AL,179			;'³'
+		CMP	AL,179			;'©¦'
 		JNZ	L_744
-		MOV	DL,0C2H 		;'Â'
+		MOV	DL,0C2H 		;'©Ð'
 		CALL	S_XSDL
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 		JMP	SHORT L_750
 L_744:
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 L_750:
 		CMP	D_M[BX-1],'S'
@@ -618,7 +618,7 @@ L_750:
 		MOV	AH,2
 		INT	10H
 		PUSH	DX
-		MOV	DL,0B3H 		;³'
+		MOV	DL,0B3H 		;'©¦'
 		CALL	S_XSDL
 		POP	DX
 		PUSH	DX
@@ -628,15 +628,15 @@ L_750:
 		POP	DX
 		CMP	D_M[BX],'X'
 		JNZ	L_755
-		MOV	DL,0B4H 		;´'
+		MOV	DL,0B4H 		;'©È'
 		CALL	S_XSDL
 		JMP	SHORT L_760
 L_755:
 		CMP	D_M[BX],'D'
 		JNZ	L_760
-		MOV	DL,0C5H 		;'Å'
+		MOV	DL,0C5H 		;'©à'
 		CALL	S_XSDL
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 L_760:
 		CMP	BL,D_LM
@@ -648,10 +648,10 @@ L_760:
 		MOV	AH,2
 		INT	10H
 		PUSH	DX
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CMP	D_C,1
 		JZ	L_770
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 L_770:
 		CALL	S_XSDL
 		POP	DX
@@ -662,19 +662,19 @@ L_770:
 		POP	DX
 		CMP	D_M[BX],'X'
 		JNZ	L_790
-		MOV	DL,0BAH 		;'º'
+		MOV	DL,0BAH 		;'Ë«Êú'
 		CMP	D_C,1
 		JZ	L_788
-		MOV	DL,0B3H 		;'³'
+		MOV	DL,0B3H 		;'©¦'
 L_788:
 		CALL	S_XSDL
 L_790:
 		CMP	D_M[BX],'S'
 		JNZ	L_800
-		MOV	DL,0B6H 		;'¶'
+		MOV	DL,0B6H 		;'Ë«Êúµ¥×ó'
 		CMP	D_C,1
 		JZ	L_797
-		MOV	DL,0B4H 		;'´'
+		MOV	DL,0B4H 		;'©È'
 L_797:
 		CALL	S_XSDL
 L_800:
@@ -703,17 +703,17 @@ L_811:
 		INT	10H
 		POP	DX
 
-		CMP	AL,179			;'³'
+		CMP	AL,179			;'©¦'
 		JZ	L_830
-		CMP	AL,186			;'º'
+		CMP	AL,186			;'Ë«Êú'
 		JZ	L_830
 		CMP	D_C,1
 		JNZ	L_822
-		MOV	DL,0CDH 		;'Í'
+		MOV	DL,0CDH 		;'Ë«ºá'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_822:
-		MOV	DL,0C4H 		;'Ä'
+		MOV	DL,0C4H 		;'©¤'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_830:
@@ -721,11 +721,11 @@ L_830:
 		JNZ	L_840
 		CMP	D_C,1
 		JNZ	L_833
-		MOV	DL,0C9H 		;'É'
+		MOV	DL,0C9H 		;'Ë«Ïß×óÉÏ½Ç'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_833:
-		MOV	DL,0DAH 		;'Ú'
+		MOV	DL,0DAH 		;'©°'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_840:
@@ -737,21 +737,21 @@ L_840:
 		JNZ	L_850
 		CMP	D_C,1
 		JNZ	L_844
-		MOV	DL,0BBH 		;'»'
+		MOV	DL,0BBH 		;'Ë«ÏßÓÒÉÏ½Ç'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_844:
-		MOV	DL,0BFH 		;'¿'
+		MOV	DL,0BFH 		;'©´'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_850:
 		CMP	D_C,1
 		JNZ	L_855
-		MOV	DL,0D1H 		;Ñ'
+		MOV	DL,0D1H 		;'Ë«ºáµ¥ÏÂ'
 		CALL	S_XSDL
 		JMP	SHORT L_860
 L_855:
-		MOV	DL,0C2H 		;'Â'
+		MOV	DL,0C2H 		;'©Ð'
 		CALL	S_XSDL
 L_860:
 		INC	BL
@@ -815,56 +815,56 @@ L_890:
 		POP	DX
 		CMP	AL,' '
 		JZ	L_980
-		CMP	AL,196			;'Ä'
+		CMP	AL,196			;'©¤'
 		JNZ	L_910
 		MOV	AX,'©¤'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_910:
-		CMP	AL,205			;'Í'
+		CMP	AL,205			;'Ë«ºá'
 		JNZ	L_920
 		MOV	AX,'©¥'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_920:
-		CMP	AL,194			;'Â'
+		CMP	AL,194			;'©Ð'
 		JNZ	L_930
 		MOV	AX,'©Ð'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_930:
-		CMP	AL,209			;'Ñ'
+		CMP	AL,209			;'Ë«ºáµ¥ÏÂ'
 		JNZ	L_940
 		MOV	AX,'©Ó'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_940:
-		CMP	AL,218			;'Ú'
+		CMP	AL,218			;'©°'
 		JNZ	L_950
 		MOV	AX,'©°'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_950:
-		CMP	AL,201			;'É'
+		CMP	AL,201			;'Ë«Ïß×óÉÏ½Ç'
 		JNZ	L_960
 		MOV	AX,'©³'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_960:
-		CMP	AL,191			;'¿'
+		CMP	AL,191			;'©´'
 		JNZ	L_970
 		MOV	AX,'©´'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_970:
-		CMP	AL,187			;'»'
+		CMP	AL,187			;'Ë«ÏßÓÒÉÏ½Ç'
 		JNZ	L_980
 		MOV	AX,'©·'
 		XCHG	AH,AL
@@ -1020,70 +1020,70 @@ L_1140:
 		MOV	AX,'  '
 		STOSW
 L_1160:
-		CMP	AL,196			;'Ä'
+		CMP	AL,196			;'©¤'
 		JNZ	L_1170
 		MOV	AX,'©¤'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1170:
-		CMP	AL,179			;'³'
+		CMP	AL,179			;'©¦'
 		JNZ	L_1180
 		MOV	AX,'©¦'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1180:
-		CMP	AL,186			;'º'
+		CMP	AL,186			;'Ë«Êú'
 		JNZ	L_1190
 		MOV	AX,'©§'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1190:
-		CMP	AL,194			;'Â'
+		CMP	AL,194			;'©Ð'
 		JNZ	L_1200
 		MOV	AX,'©Ð'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1200:
-		CMP	AL,193			;'Á'
+		CMP	AL,193			;'©Ø'
 		JNZ	L_1210
 		MOV	AX,'©Ø'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1210:
-		CMP	AL,195			;'Ã'
+		CMP	AL,195			;'©À'
 		JNZ	L_1220
 		MOV	AX,'©À'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1220:
-		CMP	AL,199			;'Ç'
+		CMP	AL,199			;'Ë«Êúµ¥ÓÒ'
 		JNZ	L_1230
 		MOV	AX,'©Ä'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1230:
-		CMP	AL,180			;'´'
+		CMP	AL,180			;'©È'
 		JNZ	L_1240
 		MOV	AX,'©È'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1240:
-		CMP	AL,182			;'¶'
+		CMP	AL,182			;'Ë«Êúµ¥×ó'
 		JNZ	L_1250
 		MOV	AX,'©Ì'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1250:
-		CMP	AL,197			;'Å'
+		CMP	AL,197			;'©à'
 		JNZ	L_1260
 		MOV	AX,'©à'
 		XCHG	AH,AL
@@ -1109,7 +1109,7 @@ L_1260:
 		MOV	AL,' '
 		REP	STOSB
 L_1270:
-		CMP	AL,196			;'Ä'
+		CMP	AL,196			;'©¤'
 		JNZ	L_1280
 		MOV	CL,D_L[BX-1]
 		OR	CL,CL
@@ -1325,15 +1325,3 @@ D_BUF	EQU	$
 
 CSEG		ENDS
 		END	START
-;	BG.ASM (2.13L)
-;	1995.7.15
-;	1996.10.9
-
-CSEG		SEGMENT
-		ASSUME	CS:CSEG, DS:CSEG
-
-		ORG	100H
-START:		JMP	BEGIN
-
-MSG		DB	'      ±í©³                     Í¨ÓÃÖÆ±í³ÌÐò',13,10
-		DB	'      Í·©»    1993Äê3ÔÂ21ÈÕ                     µÚ 1 Ò³        2 Ð

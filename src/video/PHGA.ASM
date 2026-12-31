@@ -232,4 +232,3 @@ D_ERR		DB	'¸ñÊ½:PHGA a¡û©¼',13,10
 
 SEG_A		ENDS
 		END	START
-

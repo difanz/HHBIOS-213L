@@ -82,13 +82,13 @@ L_XR3A:
 		JAE	L_XR4
 		CMP	CX,1			;1¸ö
 		JZ	L_XR5
-		CMP	AL,0DFH 		;×¨ÎªFOXPROÉè 2-3¸öß
+		CMP	AL,0DFH 		;×¨ÎªFOXPROÉè 2-3¸öÉÏ°ë¿é
 		JZ	L_XR4
 		CMP	CX,2			;2¸ö
 		JZ	L_XR5
-		CMP	AL,0C4H 		;Ä ;Èý¸öÒ»Ñù
+		CMP	AL,0C4H 		;©¤ Èý¸öÒ»Ñù
 		JZ	L_XR4
-		CMP	AL,0CDH 		;Í
+		CMP	AL,0CDH 		;Ë«ºá
 		JNZ	L_XR5			;			1.18
 L_XR4:
 		CALL	S_LXZF			;×ª»»ÂëÐ´ÈëB800
@@ -211,17 +211,17 @@ L_XRNEXT:
 S_XRROW		ENDP
 
 D_ZBFB		DB	80H, 81H, 82H, 14H, 83H, 84H, 85H,0B7H
-	;0B0H		°    ±	  ²    ³    ´	 µ    ¶    ·
+	;0B0H-0B7H
 		DB     0B8H, 86H, 15H, 87H, 88H,0BDH,0BEH, 89H
-	;0B8H		·    ¹	  º    »    ¼	 ½    ¾    ¿
+	;0B8H-0BFH
 		DB	8AH, 8BH, 8CH, 8DH, 12H, 8EH, 8FH, 90H
-	;0C0H		À    Á	  Â    Ã    Ä	 Å    Æ    Ç
+	;0C0H-0C7H
 		DB	91H, 92H, 93H, 94H, 95H, 13H, 96H, 97H
-	;0C8H		È    É	  Ê    Ë    Ì	 Í    Î    Ï
+	;0C8H-0CFH
 		DB	98H, 99H, 9AH,0D3H,0D4H,0D5H,0D6H, 9BH
-	;0D0H		Ð    Ñ	  Ò    Ó    Ô	 Õ    Ö    ×
+	;0D0H-0D7H
 		DB	9CH, 9DH, 9EH, 82H, 9FH, 82H, 82H,0A0H
-	;0D8H		Ø    Ù	  Ú    Û    Ü	 Ý    Þ    ß
+	;0D8H-0DFH
 
 S_ZBF		PROC	NEAR
 		MOV	BL,AL
@@ -236,9 +236,9 @@ S_QTZF		PROC	NEAR
 		JNZ	L_QT1
 		RET
 L_QT1:
-		CMP	AL,0B2H 		;° ± ²			1.16
+		CMP	AL,0B2H 		;Ç³Íø ÖÐÍø ÉîÍø			1.16
 		JBE	L_QT11
-		CMP	AL,0DBH 		;Û ß Ü
+		CMP	AL,0DBH 		;Êµ¿é ÉÏ°ë¿é ÏÂ°ë¿é
 		JB	L_QT3
 L_QT11:
 		CALL	S_ZBF			;È¡×ª»»Âë
@@ -279,7 +279,7 @@ L_QT3:
 		MOV	CL,4
 		SHR	CH,CL
 		MOV	BL,[SI-4]		;×ó±ß×Ö·û
-	;	CMP	BL,11H			;
+	;	CMP	BL,11H			;×óÈý½Ç
 	;	JZ	L_QT3A
 		CALL	S_QSX			;È¡ÊôÐÔ
 		JC	L_QT4
@@ -300,7 +300,7 @@ L_QT4:
 		MOV	CL,4
 		SHL	CH,CL
 		MOV	BL,[SI-80*2-2]		;ÉÏ±ß×Ö·û
-	;	CMP	BL,1EH			;
+	;	CMP	BL,1EH			;ÉÏÈý½Ç
 	;	JZ	L_QT4A
 		CALL	S_QSX			;È¡ÊôÐÔ
 		JC	L_QT5
@@ -335,7 +335,7 @@ L_QT5:
 		MOV	CL,4
 		SHL	CH,CL
 		MOV	BL,[SI] 		;ÓÒ±ß×Ö·û
-	;	CMP	BL,10H			;
+	;	CMP	BL,10H			;ÓÒÈý½Ç
 	;	JZ	L_QT5A
 		CALL	S_QSX			;È¡ÊôÐÔ
 		JC	L_QT6
@@ -362,7 +362,7 @@ L_QT6:
 		MOV	CL,4
 		SHR	CH,CL
 		MOV	BL,[SI+80*2-2]		;ÏÂ±ß×Ö·û
-	;	CMP	BL,1FH			;
+	;	CMP	BL,1FH			;ÏÂÈý½Ç
 	;	JZ	L_QT9
 		CMP	BL,0A0H
 		JA	L_QT7
@@ -485,25 +485,25 @@ S_QSX		ENDP
 ;	Î»67-ÏÂ, 45-×ó, 23-ÉÏ, 01-ÓÒ
 ;	Á½Î»=01µ¥Ïß, =10Ë«Ïß
 D_ZBF		DB	01000100B,01010100B,01100100B,10011000B
-	;		³ 0B3H	  ´ 0B4H    µ 0B5H    ¶ 0B6H
+	;		0B3H  0B4H  0B5H  0B6H
 		DB	10010000B,01100000B,10101000B,10001000B
-	;		· 0B7H	  ¸ 0B8H    ¹ 0B9H    º 0BAH
+	;		0B7H  0B8H  0B9H  0BAH
 		DB	10100000B,00101000B,00011000B,00100100B
-	;		» 0BBH	  ¼ 0BCH    ½ 0BDH    ¾ 0BEH
+	;		0BBH  0BCH  0BDH  0BEH
 		DB	01010000B,00000101B,00010101B,01010001B
-	;		¿ 0BFH	  À 0C0H    Á 0C1H    Â 0C2H
+	;		0BFH  0C0H  0C1H  0C2H
 		DB	01000101B,00010001B,01010101B,01000110B
-	;		Ã 0C3H	  Ä 0C4H    Å 0C5H    Æ 0C6H
+	;		0C3H  0C4H  0C5H  0C6H
 		DB	10001001B,00001010B,10000010B,00101010B
-	;		Ç 0C7H	  È 0C8H    É 0C9H    Ê 0CAH
+	;		0C7H  0C8H  0C9H  0CAH
 		DB	10100010B,10001010B,00100010B,10101010B
-	;		Ë 0CBH	  Ì 0CCH    Í 0CDH    Î 0CEH
+	;		0CBH  0CCH  0CDH  0CEH
 		DB	00100110B,00011001B,01100010B,10010001B
-	;		Ï 0CFH	  Ð 0D0H    Ñ 0D1H    Ò 0D2H
+	;		0CFH  0D0H  0D1H  0D2H
 		DB	00001001B,00000110B,01000010B,10000001B
-	;		Ó 0D3H	  Ô 0D4H    Õ 0D5H    Ö 0D6H
+	;		0D3H  0D4H  0D5H  0D6H
 		DB	10011001B,01100110B,00010100B,01000001B
-	;		× 0D7H	  Ø 0D8H    Ù 0D9H    Ú 0DAH
+	;		0D7H  0D8H  0D9H  0DAH
 
         extrn syscall TextHasHorizontalJoin:near
 
@@ -545,9 +545,9 @@ L_SX1:
 		MOV	CX,XR_ROWS			;×î´óÐÐºÅ
 L_SX2:
 		MOV	AL,[SI]
-		CMP	AL,0B3H 		;³
+		CMP	AL,0B3H 		;©¦
 		JZ	L_SX3
-		CMP	AL,0BAH 		;º
+		CMP	AL,0BAH 		;Ë«Êú
 		JNZ	L_SX4
 L_SX3:
         IFDEF XR_CUSTOM
@@ -825,4 +825,3 @@ S_PVHZ		PROC	NEAR
 S_PVHZ		ENDP
 
 
-

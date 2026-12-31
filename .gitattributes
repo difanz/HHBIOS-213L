@@ -1,1 +1,11 @@
+# Assembly from the DOS side is GB2312 with CRLF. Git must never convert it.
+# To read its diffs as UTF-8, see src/README.md.
+* text=auto eol=lf
+*.ASM -text diff=gb2312 whitespace=cr-at-eol linguist-language=Assembly
+*.INC -text diff=gb2312 whitespace=cr-at-eol linguist-language=Assembly
+
+# Contains CRLF context lines that must match the JWasm source.
+tools/jwasm-m510.patch -text
+
 fonts/HZK16 binary
+*.FNT binary
