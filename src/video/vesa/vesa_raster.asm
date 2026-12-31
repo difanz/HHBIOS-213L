@@ -341,11 +341,78 @@ store_edge_row:
     ret
 raster_store endp
 
+; Forward, non-overlapping spans, at most 64 KiB. Plane selection is owned
+; by the caller. Wide accesses are safe in VGA write mode zero only.
+public raster_copy
+raster_copy proc near
+    push bp
+    mov bp,sp
+    pushad
+    push ds
+    push es
+    les di,[bp+4]
+    lds si,[bp+8]
+    mov cx,[bp+12]
+    mov bx,cx
+    shr cx,2
+    cld
+    rep movsd
+    mov cx,bx
+    and cx,3
+    rep movsb
+    pop es
+    pop ds
+    popad
+    pop bp
+    ret
+raster_copy endp
+
+; VGA write mode one copies all four latches together. Each byte read must
+; be immediately followed by its byte write; MOVSW/MOVSD would lose latches.
+public raster_latches
+raster_latches proc near
+    push bp
+    mov bp,sp
+    pushad
+    push ds
+    push es
+    mov ax,framebuffer
+    mov ds,ax
+    mov es,ax
+    mov di,[bp+4]
+    mov si,[bp+6]
+    mov cx,[bp+8]
+    mov dx,3c4h
+    mov ax,0f02h
+    out dx,ax
+    mov dx,3ceh
+    mov ax,0105h
+    out dx,ax
+    cld
+    rep movsb
+    mov ax,0005h
+    out dx,ax
+    pop es
+    pop ds
+    popad
+    pop bp
+    ret
+raster_latches endp
+_TEXT ends
+
+DIRECT_TEXT segment para public 'DIRECT'
+DGROUP group DIRECT_TEXT
+assume cs:DGROUP,ds:DGROUP,ss:DGROUP
 ; Direct color. raster_lut holds four 16-bit pixels for a nibble, or two
 ; 32-bit pixels for a bit pair, in eight bytes each.
 ;
 ; raster_expand(source, destination, bytes): eight 32-bit pixels per strip byte.
-extrn raster_lut:byte
+public raster_lut, raster_lut_key, line_pixels
+raster_lut_key dw 0ffffh
+raster_lut db 128 dup (0)
+; One expanded scanline of 1280 bytes, plus the unused end of its last byte.
+; The windowed copy of vesa_lfb.asm borrows it between lines.
+line_pixels db 1308 dup (0)
 public raster_expand
 raster_expand proc near
     push bp
@@ -486,62 +553,5 @@ expand_next:
     pop bp
     ret
 raster_expand16 endp
-
-; Forward, non-overlapping spans, at most 64 KiB. Plane selection is owned
-; by the caller. Wide accesses are safe in VGA write mode zero only.
-public raster_copy
-raster_copy proc near
-    push bp
-    mov bp,sp
-    pushad
-    push ds
-    push es
-    les di,[bp+4]
-    lds si,[bp+8]
-    mov cx,[bp+12]
-    mov bx,cx
-    shr cx,2
-    cld
-    rep movsd
-    mov cx,bx
-    and cx,3
-    rep movsb
-    pop es
-    pop ds
-    popad
-    pop bp
-    ret
-raster_copy endp
-
-; VGA write mode one copies all four latches together. Each byte read must
-; be immediately followed by its byte write; MOVSW/MOVSD would lose latches.
-public raster_latches
-raster_latches proc near
-    push bp
-    mov bp,sp
-    pushad
-    push ds
-    push es
-    mov ax,framebuffer
-    mov ds,ax
-    mov es,ax
-    mov di,[bp+4]
-    mov si,[bp+6]
-    mov cx,[bp+8]
-    mov dx,3c4h
-    mov ax,0f02h
-    out dx,ax
-    mov dx,3ceh
-    mov ax,0105h
-    out dx,ax
-    cld
-    rep movsb
-    mov ax,0005h
-    out dx,ax
-    pop es
-    pop ds
-    popad
-    pop bp
-    ret
-raster_latches endp
+DIRECT_TEXT ends
 end

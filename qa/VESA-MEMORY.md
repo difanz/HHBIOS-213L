@@ -5,9 +5,30 @@ window and the linear map is in
 [Direct-color dispatch](VBE-RULES.md#direct-color-dispatch).
 
 The file stays a COM: the hot path is one near segment, and `S_UMB` copies a
-raw prefix with no fixups. `INIT_TEXT` lies past both resident stops. Direct
-color stops at `resident_end`; banked text also keeps the 8192-byte
-`text_transfer` up to `image_end`.
+raw prefix with no fixups. `INIT_TEXT` lies past every resident stop.
+
+## What each mode keeps
+
+The image is ordered: common code and data up to `core_end`, the direct-color
+code and buffers (`DIRECT_TEXT`) up to `resident_end`, and the 8192-byte
+`text_transfer` up to `image_end`. Install picks the stop, and points
+`transfer` at the text buffer:
+
+| Bytes with PSP | Direct-color code | Text buffer | Resident | `/25` |
+| --- | --- | --- | ---: | ---: |
+| Planar | dropped | over `DIRECT_TEXT` | 54240 | 46039 |
+| 15/16/32 bpp | kept | after it | 59488 | 51285 |
+
+Without banked text, the default needs no buffer either and is the `/25` size.
+
+- A planar install clears `direct_resident`. After that no surface decodes as
+  direct color, including one in a saved video state. A direct install keeps
+  the planar code, because 43/50 rows may fall back to modes 104h and 106h.
+- `/25` refuses every grid above 25 rows, so the second half of the text shadow
+  is free. It is 4000 bytes, exactly one 80x25 snapshot, and `transfer` points
+  there. `font_sync` compares downloaded glyphs 64 at a time to fit.
+- Code called from the planar path must not go into `DIRECT_TEXT`, and
+  `vesa_direct.c` must not define data: the compiler would place it in the BSS.
 
 ## VESA.COM requires an EMS manager
 
@@ -99,13 +120,13 @@ The 2096-byte pin stays. These are the rules for any other buffer.
 XMS `AH=0Bh` need not be reentrant. IRQ0 calls `tick`, and `tick` calls
 `RefreshConsole`, while a foreground program may already be inside
 the driver. `RefreshConsole` therefore returns while `xms_depth` is not
-zero. The keyboard service (`AX` query while `busy` is set) is narrower: it points `D_B800` at `text_transfer` and scans with no C
+zero. The keyboard service (`AX` query while `busy` is set) is narrower: it points `D_B800` at `transfer` and scans with no C
 stack and no manager call. Replacing that snapshot with an XMS move
 would run HIMEM from that query. A chunked bounce does not help,
 because the scan treats the buffer as a text segment and walks all
 `text_cells`.
 
-`font_sync` and `font_text` already use `text_transfer` as the
+`font_sync` and `font_text` already use `transfer` as the
 conventional side of an `AH=0Bh` or `AH=57h` move. Those calls happen
 under the renderer lock, not from the keyboard query. Shrinking the
 buffer would shrink the bounce those calls need.

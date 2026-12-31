@@ -120,6 +120,7 @@ line, 10 instructions against 5.
 | `vesa_mode.c` | Decode VBE mode records; also compiled into SETUP and host tests |
 | `vesa_init.c` | Installation; discarded with the INIT class |
 | `vesa_console.c` | BIOS data area, cursor, deferred painting, scrolling, mode and surface changes |
+| `vesa_direct.c` | Direct-color strips; resident only in direct-color modes |
 | `vesa_pan.c` | Scrolling by display start, choice of the text bank |
 | `vesa_int10.c` | INT 10h dispatch, one function per BIOS service |
 | `vesa_status.c` | Input-method status row (AH=14h) |

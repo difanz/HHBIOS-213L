@@ -17,6 +17,9 @@ u16 CALL split_line;
 u16 CALL text_bank;
 u16 CALL requested_mode = 0x102;
 u16 CALL requested_rows = 25;
+u16 CALL row_limit = MAX_TEXT_ROWS; /* 25 with /25 */
+/* Zero once a planar install has dropped the direct-color code. */
+u8 CALL direct_resident = 1;
 u16 CALL viewport_x;
 u16 CALL viewport_y;
 u16 CALL pixel_scale = 1;
@@ -430,7 +433,7 @@ void SetTextGeometry(u16 rows, u16 height) {
 
 void UseSurface(const struct VbeSurface* saved) {
   screen = *saved;
-  linear_color = (u8)DirectConsole(saved);
+  linear_color = (u8)(direct_resident && DirectConsole(saved));
 }
 
 u8 WindowCanBank(const struct VbeSurface* saved) {
@@ -451,7 +454,7 @@ int SetTextRows(u16 rows, u16 height, u16 preserve) {
   u16 old_page = active_page;
   u16 i;
   u16 cursors[8];
-  if (!rows || rows > MAX_TEXT_ROWS || (!banked_text && rows != 25)) {
+  if (!rows || rows > row_limit || (!banked_text && rows != 25)) {
     return 0;
   }
   if (!font_choose(candidate.width, candidate.height, rows, 0)) {
@@ -466,6 +469,7 @@ int SetTextRows(u16 rows, u16 height, u16 preserve) {
       if (bios_registers.ax == 0x004f && info[29] &&
           DecodeConsoleModeInfo(&candidate, info, vbe_version,
                                 bios_registers.cx) &&
+          (direct_resident || candidate.format == FORMAT_PLANAR4) &&
           (info[2 + candidate.window] & 1) &&
           font_choose(candidate.width, candidate.height, rows, 0)) {
         break;

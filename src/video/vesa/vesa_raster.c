@@ -1,6 +1,7 @@
 /* Bank-spanning planar stores. Logical B800 cells remain independent of the
  * physical surface, viewport and integer pixel enlargement. No heap or CRT. */
-#include "vesa.h"
+#include "vesa_raster.h"
+
 
 static void WritePortWord(u16 port_address, u16 value);
 #pragma aux WritePortWord = "out dx,ax" parm[dx][ax];
@@ -11,22 +12,16 @@ static union {
   /* A wider planar row repaints on the next refresh. */
   u8 scroll_row[4][STRIP_BYTES / 4];
 } scratch;
-/* One expanded direct-color scanline, plus the unused end of its last byte. */
-#define LINE_BYTES 1280
-/* The windowed copy of vesa_lfb.asm borrows it between lines. */
-u8 CALL line_pixels[LINE_BYTES + 28];
-u8 CALL raster_lut[128];
-u16 CALL raster_lut_key = 0xffff;
 /* Adjacent cells of one color. The start cell and its pixel origin are fixed
  * when the strip opens, so a later viewport change cannot move it. */
 static u16 strip_cells;
 static u16 strip_limit;
 static u16 strip_position;
-static u16 strip_attribute;
-static u16 strip_stride;
-static u16 strip_x;
-static u16 strip_y;
-static u8 strip_ink;
+u16 strip_attribute;
+u16 strip_stride;
+u16 strip_x;
+u16 strip_y;
+u8 strip_ink;
 void CALL raster_copy(void FAR* destination, const void FAR* source, u16 count);
 void CALL raster_latches(u16 destination, u16 source, u16 count);
 void CALL raster_compose(const u8* source, u16 pitch, u16 source_bit,
@@ -34,9 +29,6 @@ void CALL raster_compose(const u8* source, u16 pitch, u16 source_bit,
                          u16 width, u16 rows);
 void CALL raster_store(const u8* source, u16 offset, u16 rows, u16 bytes,
                        u16 edges, u16 attribute, u16 stride);
-void CALL raster_expand(const u8* source, u8* destination, u16 bytes);
-void CALL raster_expand16(const u8* source, u8 FAR* destination, u16 width,
-                          u16 rows, u16 stride, u16 pitch);
 
 static u8 FAR* MapFramebufferByte(u32 offset) {
   u16 block = (u16)(offset >> 16);
@@ -154,67 +146,6 @@ void CALL raster_band(u16 position, u16 first, u16 rows, u16 color) {
       cell, color, rows * pixel_scale);
 }
 
-static void BuildPixelTable(void) {
-  u32* pixels = (u32*)raster_lut;
-  u16 FAR* words = PTR(u16, resident_segment, (u16)raster_lut);
-  u32 ink = linear_palette[strip_attribute & 15];
-  u32 paper = linear_palette[strip_attribute >> 4 & 15];
-  u16 i;
-  if (raster_lut_key == strip_attribute) {
-    return;
-  }
-  raster_lut_key = strip_attribute;
-  if (linear_bpp_bytes == 4) {
-    for (i = 0; i < 4; ++i) {
-      *pixels++ = i & 2 ? ink : paper;
-      *pixels++ = i & 1 ? ink : paper;
-    }
-    return;
-  }
-  for (i = 0; i < 64; ++i) {
-    words[i] = (u16)(i >> 2 & (8 >> (i & 3)) ? ink : paper);
-  }
-}
-
-static void FlushDirect(u16 width) {
-  u16 bytes = width * linear_bpp_bytes;
-  const u8* source = scratch.strip;
-  u8 FAR* line = PTR(u8, resident_segment, (u16)line_pixels);
-  u16 row;
-  u16 rows;
-  u16 repeat;
-  u16 y = strip_y;
-  BuildPixelTable();
-  for (row = 0; row < raster_height; row += rows) {
-    if (linear_bpp_bytes == 2 && pixel_scale == 1) {
-      u8 FAR* window = linear_window(strip_x, y, bytes, &rows);
-      if (window) {
-        if (rows > raster_height - row) {
-          rows = raster_height - row;
-        }
-        raster_expand16(source, window, width, rows, strip_stride,
-                        display_pitch);
-        lfb_bytes += MultiplyWide(rows, bytes);
-        source += rows * strip_stride;
-        y += rows;
-        continue;
-      }
-    }
-    rows = 1;
-    if (linear_bpp_bytes == 2) {
-      raster_expand16(source, line, width, 1, 0, 0);
-    } else if (strip_ink || !row) {
-      raster_expand(source, line_pixels, (width + 7) / 8);
-    }
-    for (repeat = 0; repeat < pixel_scale; ++repeat, ++y) {
-      if (!linear_row(strip_x, y, line_pixels, bytes)) {
-        return;
-      }
-    }
-    source += strip_stride;
-  }
-}
-
 static void FlushPlanar(u16 width) {
   u16 end = (strip_x & 7) + width;
   u16 bytes = (end + 7) / 8;
@@ -273,7 +204,7 @@ void CALL raster_flush(void) {
     return;
   }
   if (linear_color) {
-    FlushDirect(width);
+    FlushDirect(scratch.strip, width);
   } else {
     FlushPlanar(width);
   }

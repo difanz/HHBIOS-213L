@@ -7,10 +7,17 @@
 ; (EMM386, JEMM) the window serves those moves too.
 ; Real-mode callers run with DS = CS. Protected-mode code uses CS overrides.
 .model tiny,c
-.code
 .386p
+.code
+; Queried in every mode; the rest is resident only for direct color.
+public lfb_bytes
+lfb_bytes dd 0
+_TEXT ends
+DIRECT_TEXT segment para public 'DIRECT'
+DGROUP group DIRECT_TEXT
+assume cs:DGROUP,ds:DGROUP,ss:DGROUP
 
-public lfb_bytes, lfb_load, lfb_a20, linear_prepare, linear_use_bank
+public lfb_load, lfb_a20, linear_prepare, linear_use_bank
 public linear_row, linear_hline, linear_palette, linear_bpp_bytes, cur_bank
 public linear_move, linear_window, linear_cursor, linear_pixel, linear_read
 public linear_text_isolated, linear_bind_text
@@ -24,7 +31,6 @@ extrn banked_text:byte, page_bytes:word, page_count:word, plane_bytes:dword
 extrn raster_lut_key:word, pan_line:word, line_pixels:byte
 extrn old10:dword, bank_step:word
 
-lfb_bytes dd 0
 op     dw 0
 dest   dd 0
 src    dd 0
@@ -1365,4 +1371,5 @@ rd_done:
     ret
 linear_read endp
 
+DIRECT_TEXT ends
 end

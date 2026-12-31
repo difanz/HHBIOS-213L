@@ -124,10 +124,13 @@ and after display-start scrolling. V86 is JEMMEX 5.86 loaded in DOSBox-X:
 
 | | Before | After |
 | --- | ---: | ---: |
-| File | 65015 | 63698 |
-| Resident, direct color (`resident_end`) | 52487 | 51031 |
-| Resident, banked text (`image_end`) | 60688 | 59232 |
-| Free below the COM limit | 9 | 1326 |
+| File | 65015 | 64037 |
+| Resident, planar | 60688 | 54240 |
+| Resident, direct color | 60688 | 59488 |
+| Free below the COM limit | 9 | 987 |
+
+`/25` saves another 8192 bytes. [What each mode keeps](VESA-MEMORY.md#what-each-mode-keeps)
+explains the difference.
 
 ## Limits
 

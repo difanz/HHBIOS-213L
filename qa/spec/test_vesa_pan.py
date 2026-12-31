@@ -18,8 +18,9 @@ JEMMEX = os.environ.get('HHBIOS_JEMMEX')
 @pytest.mark.parametrize('memory_manager', [
     'none', pytest.param('jemmex', marks=pytest.mark.skipif(
         not JEMMEX, reason='set HHBIOS_JEMMEX to JEMMEX.EXE'))])
-@pytest.mark.parametrize('mode', ['102', '104', '114'])
-def test_panned_picture_matches_a_repaint(dosbox_binary, linear_guest, tmp_path, mode,
+@pytest.mark.parametrize('mode,limit', [
+    ('102', ''), ('104', ''), ('114', ''), ('102', ' /25'), ('114', ' /25')])
+def test_panned_picture_matches_a_repaint(dosbox_binary, linear_guest, tmp_path, mode, limit,
                                           memory_manager):
     for name in ('READ5.COM', 'VESA.COM'):
         shutil.copy2(linear_guest / name, tmp_path)
@@ -30,7 +31,7 @@ def test_panned_picture_matches_a_repaint(dosbox_binary, linear_guest, tmp_path,
                                 str(tmp_path / output)], cwd=ROOT, capture_output=True, text=True)
         assert built.returncode == 0, built.stdout + built.stderr
     settings = '\n' + (ROOT / 'qa/profiles/vesa-hd.conf').read_text()
-    commands = ['PANVIEW B', 'READ5', f'VESA /M:{mode}', 'PANVIEW',
+    commands = ['PANVIEW B', 'READ5', f'VESA /M:{mode}{limit}', 'PANVIEW',
                 'PANVIEW S MOVED.TXT', 'MEMORY off', 'PANVIEW S AFTER.TXT']
     if memory_manager == 'jemmex':
         shutil.copy2(JEMMEX, tmp_path / 'JEMMEX.EXE')

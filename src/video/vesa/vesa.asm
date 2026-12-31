@@ -8,7 +8,7 @@ include vesa_cpu.inc
 org 100h
 public start
 public int10_handler, int8_handler, int2f_handler, old10, old8, stack_bottom, stack_top
-public image_end, resident_end, S_UMB, umb_segment, resident_paragraphs
+public image_end, resident_end, core_end, transfer, S_UMB, umb_segment, resident_paragraphs
 public font_checking
 extrn initialize:near, install_paint:near, dispatch:near, tick:near
 extrn request:byte, screen:byte, resident_segment:word, keyboard_segment:word
@@ -32,7 +32,8 @@ extrn direct:byte
 extrn prompt_notify:byte
 extrn font_open:near, font_close:near, ResetPan:near
 extrn font_kind:word, font_entry:dword
-extrn font_sync:near, font_custom:byte
+extrn font_sync:near, font_custom:byte, font_pass:word
+extrn direct_resident:byte, row_limit:word
 extrn font_name:byte, font_draw:near
 extrn font_selected:byte
 start: jmp install
@@ -62,6 +63,8 @@ seq_index db 0
 video_depth db 0
 text_copy_pending db 0
 font_checking db 0
+; Text snapshot and bounce buffer, paragraph aligned. Install moves it.
+transfer dw offset text_transfer
 public aperture_alias, probe_blocks
 aperture_alias db 0ffh
 probe_blocks dw 0                ; clear this much and try one bank only
@@ -225,7 +228,7 @@ query_boundary:
     jne query_snapshot
     call snapshot_text
 query_snapshot:
-    mov ax,offset text_transfer
+    mov ax,cs:transfer
     mov cl,4
     shr ax,cl
     mov bx,cs
@@ -763,7 +766,7 @@ snapshot_text proc near
     push cs
     pop es
     xor si,si
-    mov di,offset text_transfer
+    mov di,cs:transfer
     mov cx,cs:text_cells
     shr cx,1                    ; 80 columns: copy two text cells per dword
     cld
@@ -828,7 +831,7 @@ refresh_dirty proc near
     pop es
     cmp cs:banked_text,0
     je refresh_ready
-    mov ax,offset text_transfer
+    mov ax,cs:transfer
     mov cl,4
     shr ax,cl
     mov bx,cs
@@ -1018,9 +1021,15 @@ S_CUSTOM endp
 ; Observe the first VGA character block after a direct font-RAM operation.
 ; Odd/even text addressing distinguishes it from our normal linear aperture.
 ; The bank is already the isolated text bank; never touch visible scanout.
+; font_snapshot(first): font_pass glyphs, 16 bytes each, to the second half of
+; the area that font_sync compares in.
 public font_snapshot
 font_snapshot proc near
+    push bp
+    mov bp,sp
+    mov bp,[bp+4]
     save_regs
+    mov cs:font_first,bp
     xor bp,bp
     cmp cs:banked_text,0
     je font_snapshot_done
@@ -1062,9 +1071,14 @@ font_snapshot_gc:
     mov ds,ax
     push cs
     pop es
-    xor si,si
-    mov di,offset text_transfer+4096
-    mov bp,256
+    mov si,cs:font_first
+    mov cl,5
+    shl si,cl                   ; plane 2 keeps 32 bytes for each
+    mov bp,cs:font_pass
+    mov di,bp
+    mov cl,4
+    shl di,cl
+    add di,cs:transfer
 font_snapshot_char:
     mov cx,8
     rep movsw
@@ -1093,7 +1107,9 @@ font_snapshot_done:
     mov cs:bank_result,bp
     load_regs
     mov ax,cs:bank_result
+    pop bp
     ret
+font_first dw 0
 font_snapshot endp
 
 public font_seed
@@ -1413,7 +1429,7 @@ video_copy_pending:
     mov es,cs:D_B800
     push cs
     pop ds
-    mov si,offset text_transfer
+    mov si,cs:transfer
     xor di,di
     mov cx,cs:text_cells
     shr cx,1
@@ -1475,6 +1491,9 @@ XR_LASTROW TEXTEQU <cs:last_row>
 XR_CELLS TEXTEQU <cs:text_cells>
 include ZJXP.INC
 include HZPOS.INC
+; With /25 the text snapshot takes the second half, so align the first.
+image_base equ start-100h
+db (0-($-image_base)) and 15 dup (0)
 shadow label word
 D_XPQ db 8000 dup (0)
 stack_bottom dw 0a55ah
@@ -1617,7 +1636,7 @@ install:
     ; itself. The text shadow is idle until the first paint.
     mov sp,offset stack_bottom
     mov di,offset bss_begin
-    mov cx,offset resident_end
+    mov cx,offset core_end
     sub cx,di
     xor ax,ax
     rep stosb
@@ -1639,6 +1658,8 @@ parse_option:
     dec cx
     cmp al,'?'
     je usage
+    cmp al,'2'
+    je parse_only25
     and al,5fh
     cmp al,'A'
     jne parse_not_af
@@ -1660,6 +1681,14 @@ parse_af_store:
     jmp short parse_option
 option_bad:
     jmp bad_option
+parse_only25:                  ; /25
+    jcxz option_bad
+    lodsb
+    dec cx
+    cmp al,'5'
+    jne option_bad
+    mov row_limit,25
+    jmp parse_option
 parse_not_af:
     cmp al,'N'
     jne parse_mode
@@ -1770,6 +1799,9 @@ parse_rows_store:
     mov requested_rows,bx
     jmp parse_option
 options_done:
+    mov ax,requested_rows
+    cmp ax,row_limit
+    ja bad_option
     ; A VBE BIOS alone does not identify the CPU. Reject an 8086/286 before
     ; entering compiler-generated 386 code or installing interrupt vectors.
     pushf
@@ -1832,11 +1864,29 @@ save_vector:
     je no_font20
     or ax,ax
     jnz no_vbe
+    ; Keep only what this mode uses. A planar console never runs the
+    ; direct-color code, so the text buffer moves down onto it. At 25 rows
+    ; the unused half of the shadow is that buffer.
+    mov bx,offset text_transfer
     mov ax,offset resident_end
+    cmp linear_color,0
+    jne resident_backend
+    mov direct_resident,0
+    mov bx,offset direct_begin
+    mov ax,offset core_end
+resident_backend:
+    cmp row_limit,25
+    jne resident_rows
+    mov bx,offset shadow+4000
+    mov font_pass,64
+    jmp short resident_size
+resident_rows:
     cmp banked_text,0
     je resident_size
-    mov ax,offset image_end
+    mov ax,bx
+    add ax,8192
 resident_size:
+    mov transfer,bx
     mov resident_bytes,ax
     call install_paint
     mov ax,resident_bytes
@@ -2066,7 +2116,7 @@ hook_vectors dw offset int10_handler, 2510h
              dw offset int8_handler, 2508h
              dw offset int33_handler, 2533h
              dw offset int2f_handler, 252fh
-msg_usage db 'VESA [/N] [/AF]',13,10,'$'
+msg_usage db 'VESA [/N] [/25] [/AF]',13,10,'$'
 INIT_TEXT ends
 ; Last byte of the image. Install uses it as stack after initialize returns.
 ZZINIT segment byte public 'ZZINIT'
@@ -2079,12 +2129,19 @@ _BSS segment word public 'BSS'
 bss_begin label byte
 _BSS ends
 _END segment byte public 'ZZEND'
-resident_end db 0
+core_end db 0
 _END ends
+; vesa_lfb.asm, the direct half of vesa_raster.asm and vesa_direct.c.
+DIRECT_TEXT segment para public 'DIRECT'
+direct_begin label byte
+DIRECT_TEXT ends
+DIRECT_END segment byte public 'DIRECTEND'
+resident_end db 0
+DIRECT_END ends
 _SCRATCH segment para public 'TAIL'
 public text_transfer
 text_transfer db 8192 dup (0)
 image_end label byte
 _SCRATCH ends
-DGROUP group _BSS, _END, _SCRATCH, INIT_TEXT, ZZINIT
+DGROUP group _BSS, _END, DIRECT_TEXT, DIRECT_END, _SCRATCH, INIT_TEXT, ZZINIT
 end start

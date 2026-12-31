@@ -41,6 +41,8 @@ for name in mode console pan state status int10 font raster; do
     compile "$vesa/vesa_$name.c"
 done
 compile "$vesa/vesa_init.c" "${discarded[@]}"
+# Resident for a direct-color mode only.
+compile "$vesa/vesa_direct.c" -nt=DIRECT_TEXT -nc=DIRECT
 compile "$vesa/vesa_mouse.c" -zu
 compile "$common/font_file.c" "${discarded[@]}"
 compile "$common/font_layout.c"
@@ -53,7 +55,7 @@ module "$vesa/vesa_lfb.asm" -3
 
 wlink option quiet option nodefaultlibs format dos com \
     option map=vesa.map name vesa.com file "$(IFS=,; echo "${objects[*]}")" \
-    order clname CODE clname DATA clname BSS clname ZZEND clname TAIL \
+    order clname CODE clname DATA clname BSS clname ZZEND clname DIRECT clname DIRECTEND clname TAIL \
     clname INIT clname ZZINIT
 cp vesa.com "$output"
 cp vesa.map "${output%.*}.map"

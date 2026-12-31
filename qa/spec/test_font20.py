@@ -517,3 +517,46 @@ def test_downloaded_glyph_updates_without_invalidating_unrelated_cells(vesa_driv
     assert m.native(code)[:23]==(0x3ff,)*23
     m.uc.mem_write(address,rom); m.call('font_sync')
     assert m.native(code)[:23]==tuple(native_rows(code))
+
+
+@pytest.mark.parametrize('kind', ['xms', 'ems'])
+def test_downloaded_font_is_compared_in_small_passes(vesa_driver, kind):
+    """/25 leaves 4000 bytes for the comparison instead of 8192."""
+    m = FontMachine(vesa_driver, kind)
+    assert m.call('font_open') == 1
+    buffer = m.symbols['shadow'] + 4000
+    m.write('transfer', struct.pack('<H', buffer))
+    m.write('font_pass', struct.pack('<H', 64))
+    rom = bytes((i * 13 + i // 16) & 255 for i in range(4096))
+    m.uc.mem_write(0x30000, rom)
+    m.write('font_segment', struct.pack('<H', 0x3000))
+    m.write('font_offset', b'\0\0')
+    m.write('text_cells', struct.pack('<H', 2000))
+    plane = bytearray(rom)
+    entry = 0x10000 + m.symbols['font_snapshot']
+    m.uc.mem_write(entry, b'\xb8\x01\x00\xc3')
+    passes = []
+
+    def snapshot(uc, address, size, data):
+        stack = uc.reg_read(reg.UC_X86_REG_SS) * 16 + uc.reg_read(reg.UC_X86_REG_SP)
+        first = struct.unpack('<H', uc.mem_read(stack + 2, 2))[0]
+        passes.append(first)
+        uc.mem_write(0x10000 + buffer + 1024, bytes(plane[first * 16:first * 16 + 1024]))
+    m.uc.hook_add(UC_HOOK_CODE, snapshot, begin=entry, end=entry)
+    guard = bytes(m.uc.mem_read(0x10000 + buffer + 2048, 1000))
+
+    def sync():
+        passes.clear()
+        m.call('font_sync')
+        assert passes == [0, 64, 128, 192]
+        assert bytes(m.uc.mem_read(0x10000 + buffer + 2048, 1000)) == guard
+        flags = bytes(m.uc.mem_read(0x10000 + m.symbols['font_custom'], 256))
+        return [i for i, f in enumerate(flags) if f & 1]
+
+    assert sync() == []
+    for code in (3, 63, 64, 0xb9, 0xff):
+        plane[code * 16:code * 16 + 16] = bytes([code ^ 0x5a] * 16)
+    assert sync() == [3, 63, 64, 0xb9, 0xff]
+    assert sync() == [3, 63, 64, 0xb9, 0xff]
+    plane[64 * 16:65 * 16] = rom[64 * 16:65 * 16]
+    assert sync() == [3, 63, 0xb9, 0xff]

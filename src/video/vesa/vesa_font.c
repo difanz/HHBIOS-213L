@@ -62,7 +62,10 @@ static u8 large_glyph[MAX_FONT_HEIGHT * 6];
 static u8 expanded_glyph[MAX_FONT_HEIGHT * 3];
 extern u8 CALL text_transfer[8192];
 void CALL font_service(u16 kind, struct BiosRegisters* bios_registers);
-u16 CALL font_snapshot(void);
+u16 CALL font_snapshot(u16 first);
+extern u8* CALL transfer; /* text_transfer until install has placed it */
+/* Glyphs that font_sync compares at a time: 64 when TRANSFER is small. */
+u16 CALL font_pass = 256;
 
 #pragma pack(push, 1)
 struct XmsMoveRequest {
@@ -105,18 +108,18 @@ static void CopyBytes(void* destination, const void* source, u16 size);
     "rep movsb"         \
     "pop es" parm[di][si][cx] modify[ax cx si di];
 
-static u16 SameFontBytes(const u8* first, const u8* second);
+static u16 SameFontBytes(const u8* first, const u8* second, u16 count);
 #pragma aux SameFontBytes = \
     "push es"               \
     "push ds"               \
     "pop es"                \
-    "mov cx,1024"           \
+    "shr cx,2"              \
     "xor ax,ax"             \
     "repe cmpsd"            \
     "jne different"         \
     "inc ax"                \
     "different:"            \
-    "pop es" parm[si][di] value[ax] modify[si di cx];
+    "pop es" parm[si][di][cx] value[ax] modify[si di cx];
 
 static int TransferFontBytes(u32 offset, void* buffer, u16 size, u16 writing) {
   struct BiosRegisters bios_registers;
@@ -455,61 +458,76 @@ void CALL font_bitmap_draw(const u8* source, u16 attribute, u16 position) {
  * with its previous XMS/EMS copy. Only changed glyphs invalidate cells/cache.
  * The 4 KiB payload costs no additional conventional resident memory. */
 void CALL font_sync(void) {
+  u16 first;
+  u16 glyph;
   u16 code;
   u16 y;
   u16 i;
   u16 changed;
   u16 custom;
   u16 any = 0;
-  u16 was;
+  u16 pass_changed;
+  u16 bytes = font_pass * 16;
   u8 FAR* rom = PTR(u8, font_segment, font_offset);
-  u8* current = text_transfer + 4096;
-  if (!font_snapshot()) {
-    if (!custom_active) {
+  u8* current = transfer + bytes;
+  for (first = 0; first < 256; first += font_pass) {
+    u32 saved = text_storage + 32768UL + first * 16;
+    if (!font_snapshot(first)) {
+      if (!custom_active) {
+        return;
+      }
+      custom_active = 0;
+      ClearBytes(font_custom, sizeof(font_custom));
+      ClearBytes(valid, sizeof(valid));
+      invalidate();
+      invalidate_prompt();
       return;
     }
-    custom_active = 0;
-    ClearBytes(font_custom, sizeof(font_custom));
-    ClearBytes(valid, sizeof(valid));
-    invalidate();
-    invalidate_prompt();
-    return;
-  }
-  if (custom_active &&
-      !TransferFontBytes(text_storage + 32768UL, text_transfer, 4096, 0)) {
-    font_fault = 1;
-    return;
-  }
-  if (custom_active && SameFontBytes(current, text_transfer)) {
-    return;
-  }
-  for (code = 0; code < 256; ++code) {
-    was = font_custom[code] & 1;
-    custom = 0;
-    changed = !custom_active;
-    for (y = 0; y < 16; ++y) {
-      i = code * 16 + y;
-      if (current[i] != rom[i]) {
-        custom = 1;
+    if (custom_active) {
+      if (!TransferFontBytes(saved, transfer, bytes, 0)) {
+        font_fault = 1;
+        return;
       }
-      if (custom_active && current[i] != text_transfer[i]) {
-        changed = 1;
+      if (SameFontBytes(current, transfer, bytes)) {
+        for (code = first; code < first + font_pass; ++code) {
+          font_custom[code] &= 1;
+        }
+        continue;
       }
     }
-    font_custom[code] = (u8)(custom | ((changed && (was || custom)) ? 2 : 0));
-    if (changed) {
+    pass_changed = 0;
+    for (glyph = 0; glyph < font_pass; ++glyph) {
+      code = first + glyph;
+      custom = 0;
+      changed = !custom_active;
+      for (y = 0; y < 16; ++y) {
+        i = glyph * 16 + y;
+        if (current[i] != rom[code * 16 + y]) {
+          custom = 1;
+        }
+        if (custom_active && current[i] != transfer[i]) {
+          changed = 1;
+        }
+      }
+      font_custom[code] =
+          (u8)(custom |
+               ((changed && ((font_custom[code] & 1) || custom)) ? 2 : 0));
+      pass_changed |= changed;
+    }
+    if (pass_changed) {
       any = 1;
+      if (!TransferFontBytes(saved, current, bytes, 1)) {
+        font_fault = 1;
+        ClearBytes(font_custom, sizeof(font_custom));
+        invalidate_prompt();
+        return;
+      }
     }
   }
-  if (any && !TransferFontBytes(text_storage + 32768UL, current, 4096, 1)) {
-    font_fault = 1;
-    ClearBytes(font_custom, sizeof(font_custom));
-    invalidate_prompt();
+  if (!any) {
     return;
   }
-  if (any) {
-    invalidate_prompt();
-  }
+  invalidate_prompt();
   for (i = 0; i < FONT_CACHE; ++i) {
     if (valid[i] && (keys[i] & 0x8000) && (font_custom[keys[i] & 255] & 2)) {
       valid[i] = 0;
@@ -534,19 +552,19 @@ u16 CALL font_text(u16 saving) {
   u16 text_offset;
   u16 i;
   u8 FAR* text = PTR(u8, 0xb800, 0);
-  for (text_offset = 0; text_offset < 32768; text_offset += 4096) {
+  for (text_offset = 0; text_offset < 32768; text_offset += 2048) {
     if (saving) {
-      for (i = 0; i < 4096; ++i) {
-        text_transfer[i] = text[text_offset + i];
+      for (i = 0; i < 2048; ++i) {
+        transfer[i] = text[text_offset + i];
       }
     }
-    if (!TransferFontBytes(text_storage + text_offset, text_transfer, 4096,
+    if (!TransferFontBytes(text_storage + text_offset, transfer, 2048,
                            saving)) {
       return 0;
     }
     if (!saving) {
-      for (i = 0; i < 4096; ++i) {
-        text[text_offset + i] = text_transfer[i];
+      for (i = 0; i < 2048; ++i) {
+        text[text_offset + i] = transfer[i];
       }
     }
   }

@@ -108,7 +108,7 @@ def test_vesa_refuses_install_without_emm(dosbox_binary, vesa_build, tmp_path):
         assert '需要EMM386。'.encode('gb2312') in log
     rejected = files['BAD.LOG'].read_bytes()
     assert b'No EMM.' not in rejected
-    assert b'VESA [/N] [/AF]' in rejected
+    assert b'VESA [/N] [/25] [/AF]' in rejected
 
 
 @pytest.mark.parametrize('cpu',['8086','286'])

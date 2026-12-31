@@ -11,7 +11,7 @@ static int IsSavedSurfaceValid(const struct VbeSurface* saved, u16 rows) {
     return 0;
   }
   if (DirectConsole(saved)) {
-    return 1;
+    return direct_resident;
   }
   return saved->width >= 800 && saved->width <= 4096 && saved->height >= 600 &&
          saved->height <= 2160 && saved->pitch >= (saved->width + 7) / 8 &&
@@ -199,7 +199,7 @@ void TransferVideoState(void) {
       traditional = record[14];
       blink = record[15];
       if (record[16]) {
-        if (record[16] > MAX_TEXT_ROWS ||
+        if (record[16] > row_limit ||
             (record[17] != 8 && record[17] != 14 && record[17] != 16)) {
           active = 0;
           request.ax = 0x014f;

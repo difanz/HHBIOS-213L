@@ -140,7 +140,8 @@ B800. Queries run on the caller's stack and preserve the occupied renderer
 stack, so keyboard IRQ consumers such as EDIT 2.x can still complete a paired
 deletion while a font read is in progress. Interrupts are masked only during
 the bounded text snapshot/copy-back operations, not during rasterization
-or XMS/EMS calls. The shadow is 8000 bytes and the banked snapshot is 8192 bytes.
+or XMS/EMS calls. The shadow is 8000 bytes and the banked snapshot is 8192 bytes; with `/25`
+the snapshot is the second half of the shadow.
 
 Banked consoles keep the first VGA 8x16 font block in plane two of the text
 bank, initialized from the ROM font. Ordinary linear B800 writes use only
@@ -201,7 +202,7 @@ operations used by the console, plus HHBIOS font, prompt, bitmap, wide-text,
 redraw, policy and Chinese-boundary interfaces. `AH=12h/BL=30h` selects
 200/350/400 logical scanlines. `AX=1111h/1112h/1114h` selects the ROM
 14/8/16-line font geometry, including the usual 80x43 and 80x50 sequences.
-The resident limit is 50 rows and 80 columns. More than 25 rows requires banked
+The resident limit is 50 rows and 80 columns, or 25 rows after `VESA /25`. More than 25 rows requires banked
 text storage. A taller physical mode is selected when necessary to fit native
 glyphs and the prompt row; failed selection retains the previous grid.
 `VESA /R:25`, `/R:43` and `/R:50` select the initial grid; installation rejects
