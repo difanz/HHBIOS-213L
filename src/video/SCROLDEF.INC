@@ -1,7 +1,7 @@
 ; SCROLDEF.INC
-; VGA: 合并连续上滚. 仅用于直接写屏方式.
+; EGA,VGA,HGA: 合并连续上滚. 仅用于直接写屏方式.
 
-; Copying 34 KB of planar memory is the main cost of console output. The
+; Copying up to 34 KB of video memory is the main cost of console output. The
 ; first scroll after a quiet refresh period moves the pixels at once. Later
 ; ones move only the B800 text and count the lines. The timer refresh then
 ; moves the pixels and the shadow page once, by the whole count, and paints
@@ -195,14 +195,18 @@ S_SCSYNC	PROC	NEAR
 		JZ	L_SCS3
 		CMP	AH,17H
 		JZ	L_SCS3
+	IFDEF SC_STRIP
 		CMP	AH,14H
 		JNZ	L_SCS1
 		CMP	AL,8			;提示行在文本区以外
 		JB	L_SCS3
 		CMP	AL,10H
 		JAE	L_SCS3
+	ENDIF				;否则提示行盖住文本行, 打开时要保存其象点
 L_SCS1:
-		CALL	S_SCFLUSH
+		INC	CS:IN_INT10		;S_0800返回时减1并关中断
+		CALL	S_0800			;滚动并画出其后写入的文字
+		STI
 		RET
 L_SCS2:
 		MOV	CS:D_SCN,0

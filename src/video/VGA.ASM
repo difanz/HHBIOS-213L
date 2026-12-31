@@ -5,6 +5,7 @@ DATE	EQU	"1999.11.23"
 E_LINES	EQU	18			;字符行扫描线数
 E_ROW	EQU	E_LINES*80		;字符行字节数
 SC_DEFER	EQU	1		;合并连续上滚
+SC_STRIP	EQU	1		;提示行在文本区以外
 
         INCLUDE segments.inc
 SEG_A SEGMENT PARA PUBLIC 'CODE'

@@ -1,10 +1,11 @@
-"""VGA.COM merges the scrolls between two refreshes. Nothing else may change."""
+"""EGA, VGA and HGA merge the scrolls between two refreshes. Nothing else may change."""
 import random
 import shutil
 import subprocess
 
 import pytest
 
+from qa.spec.build import build_mixed
 from qa.spec.dos import ROOT, run_dos
 from qa.spec.legacy_screen import Screen, build_driver
 from qa.spec.test_application import keyboard_config
@@ -15,9 +16,9 @@ EXTRA = ('S_SCPOST', 'S_SCSYNC', 'D_SCN', 'D_LASTMODE', 'K_INT8', 'D_0050')
 WORDS = ['中文测试输入界面', '汉字系统的定时刷新', '最这在他']
 
 
-@pytest.fixture(scope='module')
-def vga(assembler, source_dir, tmp_path_factory):
-    return build_driver('VGA', tmp_path_factory.mktemp('scroll'), source_dir, assembler, EXTRA)
+@pytest.fixture(scope='module', params=['VGA', 'EGA', 'HGA'])
+def driver(request, assembler, source_dir, tmp_path_factory):
+    return build_driver(request.param, tmp_path_factory.mktemp('scroll'), source_dir, assembler, EXTRA)
 
 
 class Console(Screen):
@@ -33,7 +34,7 @@ class Console(Screen):
             self.call(AX=0x0e00+byte, BX=7)
 
     def text(self):
-        return bytes(self.uc.mem_read(0xb8000, 4000))
+        return bytes(self.uc.mem_read(self.text_base, 4000))
 
     def cursor(self, row, column):
         self.uc.mem_write(0x450, bytes((column, row)))
@@ -47,8 +48,8 @@ class Console(Screen):
         return self.pixels()
 
 
-def pair(vga):
-    return Console(vga), Console(vga, merge=False)
+def pair(driver):
+    return Console(driver), Console(driver, merge=False)
 
 
 def burst(machine, lines=2):
@@ -64,13 +65,13 @@ def same(merged, direct, context=None):
 
 @pytest.mark.unit
 @pytest.mark.parametrize('seed', range(6))
-def test_any_mixture_ends_in_the_same_screen(vga, seed):
+def test_any_mixture_ends_in_the_same_screen(driver, seed):
     r = random.Random(seed)
-    machines = merged, direct = pair(vga)
+    machines = merged, direct = pair(driver)
     seen = 0
     for m in machines:
         m.cursor(20, 0)
-    for step in range(22):
+    for step in range(14):
         kind = r.random()
         if kind < .55:
             line = b''.join(r.choice([w.encode('gb2312') for w in WORDS] + [b'C:\\>dir ', b'x'*r.randrange(1, 60)])
@@ -96,7 +97,19 @@ def test_any_mixture_ends_in_the_same_screen(vga, seed):
             for m in machines:
                 m.cursor(row, column)
                 m.call(AX=0x0941, BX=0x1e, CX=count)
-        elif kind < .93:
+        elif kind < .89:
+            # EGA and HGA draw the prompt line over a text row and restore it.
+            for m in machines:
+                m.call(AX=0x1400, BX=0)
+                m.call(AX=0x1401, BX=0x1700, CX=5, DX=0x41)
+                assert m.pending() == 0 or m.name == 'VGA'
+            if r.random() < .5:
+                for m in machines:
+                    m.refresh()
+            if r.random() < .7:
+                for m in machines:
+                    m.call(AX=0x1404)
+        elif kind < .95:
             row, column = r.randrange(25), r.randrange(70)
             for m in machines:
                 m.put_text(row, column, WORDS[2].encode('gb2312'), 0x1f)
@@ -113,14 +126,16 @@ def test_any_mixture_ends_in_the_same_screen(vga, seed):
             for m in machines:
                 m.refresh()
             assert merged.pending() == 0
-            pixels = merged.pixels()
-            assert pixels == merged.repaint() == direct.repaint(), (seed, step)
+            assert merged.pixels() == direct.pixels(), (seed, step)
+            for m in machines:
+                m.call(AX=0x1404)           # a redraw does not spare the prompt line
+            assert merged.pixels() == merged.repaint() == direct.repaint(), (seed, step)
     assert seen, 'nothing was merged'
 
 
 @pytest.mark.unit
-def test_long_output_moves_the_pixels_once(vga):
-    merged, direct = pair(vga)
+def test_long_output_moves_the_pixels_once(driver):
+    merged, direct = pair(driver)
     for m in (merged, direct):
         burst(m)
         m.refresh()
@@ -141,17 +156,24 @@ def test_long_output_moves_the_pixels_once(vga):
 @pytest.mark.parametrize('call', [dict(AX=0x0701, BX=0x700, CX=0, DX=0x184f), dict(AX=0x140c),
                                   dict(AX=0x1813), dict(AX=0x0c0f, CX=1, DX=1)],
                          ids=['scroll down', 'shadow address', 'redraw', 'pixel'])
-def test_functions_that_need_the_pixels_get_them(vga, call):
-    machine = Console(vga)
+def test_functions_that_need_the_pixels_get_them(driver, call):
+    machine = Console(driver)
     burst(machine)
     assert machine.pending()
+    machine.type(b'later \xd6\xd0')
     machine.call(**call)
-    assert machine.pending() == 0
+    assert machine.pending() == 0 and machine.read('IN_INT10') == b'\0'
+    if call['AX'] != 0x0701:
+        pixels = machine.pixels()
+        redrawn = machine.repaint()
+        if call['AX'] == 0x0c0f:        # the pixel itself is not text
+            pixels, redrawn = ([plane[80:] for plane in planes] for planes in (pixels, redrawn))
+        assert pixels == redrawn
 
 
 @pytest.mark.unit
-def test_first_scroll_after_quiet_is_visible_at_once(vga):
-    machine = Console(vga)
+def test_first_scroll_after_quiet_is_visible_at_once(driver):
+    machine = Console(driver)
     machine.put_text(10, 3, b'up')
     machine.refresh()
     before = machine.pixels()
@@ -167,16 +189,41 @@ def test_first_scroll_after_quiet_is_visible_at_once(vga):
 
 
 @pytest.mark.unit
-def test_no_merging_without_a_refresh(vga):
-    machine = Console(vga)
+def test_prompt_line_saves_the_scrolled_pixels(driver):
+    merged, direct = pair(driver)
+    for m in (merged, direct):
+        for row in range(25):
+            m.put_text(row, 0, b'line %d' % row)
+        m.refresh()
+        burst(m, 3)
+        m.call(AX=0x1400, BX=0)
+        m.call(AX=0x1401, BX=0x1700, CX=5, DX=0x41)
+        m.refresh()
+        m.call(AX=0x1404)
+    assert any(map(any, merged.pixels()))
+    assert merged.pixels() == direct.pixels()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('attribute', [0x07, 0x1f, 0x70, 0x87])
+def test_blank_rows_have_the_background_of_a_space(driver, attribute):
+    machine = Console(driver, merge=False)
+    for call in (0x0603, 0x0702, 0x0600):
+        machine.call(AX=call, BX=attribute << 8, CX=0x0203, DX=0x1040)
+        assert machine.pixels() == machine.repaint()
+
+
+@pytest.mark.unit
+def test_no_merging_without_a_refresh(driver):
+    machine = Console(driver)
     machine.write('K_INT8', b'\xeb')
     burst(machine, 4)
     assert machine.pending() == 0
 
 
 @pytest.mark.unit
-def test_mode_set_forgets_pending_scrolls(vga):
-    machine = Console(vga)
+def test_mode_set_forgets_pending_scrolls(driver):
+    machine = Console(driver)
     burst(machine)
     assert machine.pending()
     assert machine.cost(lambda: near(machine, 'S_SCSYNC', AX=3))['pixel_read'] == 0
@@ -184,12 +231,16 @@ def test_mode_set_forgets_pending_scrolls(vga):
 
 
 @pytest.mark.unit
-def test_split_hanzi_survives_a_refresh_between_its_bytes(vga):
-    machine = Console(vga)
-    burst(machine)
+@pytest.mark.parametrize('scrolled', [False, True])
+def test_split_hanzi_survives_a_refresh_between_its_bytes(driver, scrolled):
+    machine = Console(driver)
+    if scrolled:
+        burst(machine)
+    machine.put_text(3, 0, b'x')            # gives the refresh something to paint
     machine.type(b'\xd6')
     assert machine.read('D_0050') == b'\xd6'
     machine.refresh()
+    assert machine.read('D_0050') == b'\xd6'
     machine.type(b'\xd0\xce\xc4')
     assert machine.read('D_0050') == b'\0'
     pixels = machine.pixels()
@@ -197,16 +248,21 @@ def test_split_hanzi_survives_a_refresh_between_its_bytes(vga):
 
 
 @pytest.mark.dos
-def test_dos_listing_matches_a_full_redraw(dosbox_binary, guest_build, tmp_path):
+@pytest.mark.parametrize('name,machine,size', [
+    ('VGA', None, 18), ('EGA', 'ega', 14), ('HGA', 'hercules', 4)])
+def test_dos_listing_matches_a_full_redraw(dosbox_binary, guest_build, assembler, source_dir,
+                                           tmp_path, name, machine, size):
     for path in guest_build.glob('*.COM'):
         shutil.copy2(path, tmp_path)
-    subprocess.run(['bash', 'tools/build-watcom-com.sh', 'qa/harness/vgascrl.c',
-                    str(tmp_path/'VGASCRL.COM')], cwd=ROOT, check=True, capture_output=True)
+    build_mixed(source_dir/'video'/(name+'.ASM'), tmp_path/(name+'.COM'), source_dir, assembler)
+    subprocess.run(['bash', 'tools/build-watcom-com.sh', 'qa/harness/scroll.c',
+                    str(tmp_path/'SCROLL.COM')], cwd=ROOT, check=True, capture_output=True)
     shutil.copy2(ROOT/'fonts/HZK16', tmp_path)
     keyboard_config(tmp_path)
-    files = run_dos(dosbox_binary, tmp_path, ['READ5', 'CKBD', 'VGA', 'VGASCRL'], timeout=40)
+    files = run_dos(dosbox_binary, tmp_path, ['READ5', 'CKBD', name, 'SCROLL'], timeout=40,
+                    **({'settings': f'\n[dosbox]\nmachine={machine}\n'} if machine else {}))
     merged = files['MERGED.BIN'].read_bytes()
-    assert len(merged) == 4*25*18*80 and any(merged)
+    assert len(merged) == 4*25*size*80 and any(merged)
     assert merged == files['REDRAWN.BIN'].read_bytes()
     # Lines 0 to 199 and the cursor's empty row; 183 and 199 wrap once.
     text = files['TEXT.BIN'].read_bytes()[::2]

@@ -39,7 +39,7 @@
 | `video/SCROLWIN.INC` | CGA, EGA, HGA, VGA | |
 | `video/SCROLRNG.INC` | EGA, HGA, VGA | `E_ROW` |
 | `video/SCROLPLN.INC` | EGA, VGA | `E_LINES` |
-| `video/SCROLDEF.INC` | VGA | `SC_DEFER` |
+| `video/SCROLDEF.INC` | EGA, VGA, HGA | `SC_DEFER`, `SC_STRIP` |
 | `video/GLYPHPLN.INC` | EGA, VGA | `E_LINES` |
 | `video/VIDTSR.INC` | EGA, HGA, VGA | `D_LEN0` |
 | `printer/KINSOKU.INC`, `PAGESET.INC` | PRNT, PRTH | |
@@ -68,7 +68,7 @@ pixels. A new function that paints must be in its masks. A new rule in
 pass the test at the top of `S_CORNER`. `qa/spec/test_legacy_refresh.py`
 compares this with a machine that has all marks set before every tick.
 
-VGA.COM also merges scrolls (`SCROLDEF.INC`). The first scroll after a quiet
+EGA, VGA and HGA also merge scrolls (`SCROLDEF.INC`). The first scroll after a quiet
 refresh period moves the pixels at once. Until the next refresh, further ones
 move the B800 text and count lines in `D_SCN`; the refresh moves the pixels once
 and paints what differs. While `D_SCN` is not zero, the shadow page describes the
@@ -80,9 +80,23 @@ pixels and not the text, so:
 - output directly followed by `CLI`/`HLT` can stay unpainted, as with VESA.COM.
   Setting AH=14h AL=0Dh BH=1 refreshes on every tick instead of every second one.
 
-Moving the CRTC start address would avoid the copy. It is not used: the screen
-shares its 64 KB with the text pages, and the 14 rows of room before it are text
-pages 1 to 5.
+`S_SCSYNC` runs a whole refresh, because the text written since the scroll is not
+painted either. EGA and HGA draw the prompt line over a text row and save the
+pixels below it, so every AH=14h call syncs there. VGA has its own scan lines for
+the prompt (`SC_STRIP`).
+
+Moving the CRTC start address would avoid the copy. It is not used:
+
+- AH=14h AL=06h gives programs the pixel segment, and they address it from the
+  first text row. A moving start breaks that on all three adapters;
+- VGA: the screen shares its 64 KB with the text pages. The 14 rows of room
+  before it are text pages 1 to 5;
+- EGA: 4 rows of room between the screen and text page 0;
+- HGA: the 8 KB banks can wrap, but 25 rows are 8000 of 8192 bytes, so a scan
+  line can cross the end of a bank and each drawing loop must handle it.
+
+It would save about 32 KB of 37 KB of bus traffic for one line in a refresh, 20 KB
+of 42 KB for ten, and nothing for a full page.
 
 Policy belongs in C, as in `frame.c`. The row loops that write glyphs stay in
 assembly: `wcc -0` needs two far pointers there and reloads ES twice per scan

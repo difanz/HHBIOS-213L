@@ -5,6 +5,7 @@
 
 E_LINES	EQU	14			;字符行扫描线数
 E_ROW	EQU	E_LINES*80		;字符行字节数
+SC_DEFER	EQU	1		;合并连续上滚
 
         INCLUDE segments.inc
 SEG_A SEGMENT PARA PUBLIC 'CODE'
@@ -114,6 +115,7 @@ K_10ZJXP	EQU	$
 		CMP	AH,7			;3.12
 		JBE	L_INT10
 L_02:
+		CALL	S_SCSYNC
 		CALL	S_XRTOUCH
 		TEST	BYTE PTR CS:[0F6H],4	;属性寄存器初始化?
 		JZ	L_03
@@ -361,10 +363,18 @@ L_AH06:
 		INT	10H
 		POP	AX
 L_0602:
+		CALL	S_SCPOST
+		JC	L_0609
 		CMP	CS:D_005A,0
 		JZ	L_0603
 		CLI
 L_0603:
+		CALL	S_SCUP
+L_0609:
+		JMP	L_RET
+
+;子程序:上滚窗口, 参数同AH=6. D_SCPIX=1时不动写屏区
+S_SCUP		PROC	NEAR
 		CALL	S_GDHS			;判滚动行数
 		MOV	AX,CX			;左上角
 		CALL	S_GDFW			;滚动范围,CS→DS,CS→ES
@@ -404,7 +414,10 @@ L_0608:
 		DEC	BL
 		JNZ	L_0608
 
-		JMP	L_RET
+		RET
+S_SCUP		ENDP
+
+INCLUDE SCROLDEF.INC
 
 INCLUDE SCROLWIN.INC
 
@@ -476,6 +489,11 @@ L_0708:
 L_AH08:
 		CALL	S_XPDZ			;计算当前光标在虚屏区地址→SI
 		MOV	AX,WORD PTR CS:D_XPQ[SI]
+		CMP	CS:D_SCN,0
+		JZ	L_0801
+		MOV	ES,CS:D_B800		;虚屏区还没有滚动
+		MOV	AX,ES:[SI]
+L_0801:
 		POP	BX
 		JMP	L_RET1
 
@@ -527,6 +545,10 @@ L_0902:
 
 		CMP	BH,DS:[462H]		;判是否当前页?
 		JNZ	L_0908
+		CMP	CS:D_SCN,0
+		JZ	L_0903
+		CALL	S_SCLEAD		;由刷新程序显示
+		JMP	L_RET
 L_0903:
 		CMP	DH,24
 		JA	L_0906

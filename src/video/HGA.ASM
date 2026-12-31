@@ -5,6 +5,7 @@
 
 E_LINES	EQU	4			;字符行在每个交错组的扫描线数
 E_ROW	EQU	E_LINES*80		;字符行字节数
+SC_DEFER	EQU	1		;合并连续上滚
 
         INCLUDE segments.inc
 SEG_A SEGMENT PARA PUBLIC 'CODE'
@@ -106,6 +107,7 @@ K_10ZJXP	EQU	$
 		CMP	AH,7			;3.12
 		JBE	L_INT10
 L_02:
+		CALL	S_SCSYNC
 		CALL	S_XRTOUCH
 		XOR	DI,DI			;0→DS
 		MOV	DS,DI
@@ -338,10 +340,18 @@ L_AH06:
 		INT	10H
 		POP	AX
 L_0602:
+		CALL	S_SCPOST
+		JC	L_0609
 		CMP	CS:D_005A,0
 		JZ	L_0603
 		CLI
 L_0603:
+		CALL	S_SCUP
+L_0609:
+		JMP	L_RET
+
+;子程序:上滚窗口, 参数同AH=6. D_SCPIX=1时不动写屏区
+S_SCUP		PROC	NEAR
 		CALL	S_GDHS			;判滚动行数
 		MOV	AX,CX			;左上角
 		CALL	S_GDFW			;滚动范围,CS→DS,CS→ES
@@ -381,7 +391,10 @@ L_0608:
 		DEC	BL
 		JNZ	L_0608
 
-		JMP	L_RET
+		RET
+S_SCUP		ENDP
+
+INCLUDE SCROLDEF.INC
 
 INCLUDE SCROLWIN.INC
 
@@ -425,6 +438,8 @@ L_GD3:
 		PUSH	DI
 		CMP	CS:D_005A,0
 		JZ	L_GD3A
+		CMP	CS:D_SCPIX,0
+		JNZ	L_GD3A
 		MOV	ES,D_B800
 		MOV	DS,D_B800
 		SUB	SI,OFFSET D_XPQ
@@ -475,6 +490,12 @@ S_GD2:
 		PUSH	SI
 		PUSH	DI
 		MOV	CL,AL
+		CMP	CS:D_67,6
+		JNZ	L_GD2A
+		SHR	CX,1			;上滚: 按字移动, 奇数宽时再补一字节
+		REP	MOVSW
+		RCL	CX,1
+L_GD2A:
 		REP	MOVSB
 		POP	DI
 		POP	SI
@@ -492,6 +513,8 @@ S_KHTC		PROC	NEAR
 		PUSH	DI
 		CMP	CS:D_005A,0
 		JZ	L_TC1A
+		CMP	CS:D_SCPIX,0
+		JNZ	L_TC1A
 		MOV	ES,D_B800		;写屏区段
 		SUB	DI,OFFSET D_XPQ
 		MOV	CL,DL
@@ -499,7 +522,10 @@ S_KHTC		PROC	NEAR
 L_TC1A:
 		MOV	ES,D_A000		;显示缓冲区段
 		MOV	DI,D_DI 		;本行首在显示缓冲区地址
-		MOV	AL,BH
+		MOV	AL,BH			;背景色号, 与S_ZMXS相同: 非0为全亮
+		AND	AL,7
+		NEG	AL
+		SBB	AL,AL
 		MOV	DH,4
 L_TC1:
 		MOV	CL,DL
@@ -590,6 +616,11 @@ L_0708:
 ;AH=8 读当前光标位置字符AL及属性AH
 L_AH08: 	CALL	S_XPDZ			;计算当前光标在虚屏区地址→SI
 		MOV	AX,WORD PTR CS:D_XPQ[SI]
+		CMP	CS:D_SCN,0
+		JZ	L_0801
+		MOV	ES,CS:D_B800		;虚屏区还没有滚动
+		MOV	AX,ES:[SI]
+L_0801:
 		POP	BX
 		JMP	L_RET1
 
@@ -643,6 +674,10 @@ L_0902:
 
 		CMP	BH,DS:[462H]		;判是否当前页?
 		JNZ	L_0908
+		CMP	CS:D_SCN,0
+		JZ	L_0903
+		CALL	S_SCLEAD		;由刷新程序显示
+		JMP	L_RET
 L_0903:
 		CMP	DH,24
 		JA	L_0906
