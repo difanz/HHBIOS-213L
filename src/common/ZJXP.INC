@@ -13,8 +13,22 @@ D_LASTHZ		DB	0
 D_COL		DB	0
 D_ROW		DB	0
 D_PAIR		DB	0
+		IFNDEF XR_CUSTOM
+XR_TRACK	EQU	1
+; What one refresh can leave for the next. S_XR used to classify every cell
+; and repaint the rest of a row after any change; both answers depend only on
+; nearby rows and on the cell itself, so unchanged ones are kept.
+D_XRALL		DB	1		;=1 屏幕内容或象点可能被INT10改动
+D_XRFAR		DB	0		;=1 有制表符依赖三行以外的内容
+D_SAME		DB	0		;位0=本字未变,位1=右边字未变
+D_ROWD		DB	27 DUP(0)	;行标志(首尾各多一行):
+					;位0=本次需处理,位1=下次需处理
+D_XRMAP		DB	501 DUP(0)	;每字2位: 0=单字节,1=汉字前,2=汉字后
+					;        3=不明
+	ELSE
 D_FIRSTCOL	DB	0
-		INCLUDE frame.inc
+	ENDIF
+	INCLUDE frame.inc
 
 ;子程序:处理直接写屏
 S_XR		PROC	NEAR
@@ -41,6 +55,9 @@ L_XRSCAN:
 		MOV	CS:D_LASTMODE,AL
 		MOV	AL,BYTE PTR CS:K_HZ1
 		MOV	CS:D_LASTHZ,AL
+	IFDEF XR_TRACK
+		CALL	S_XRNEW
+	ENDIF
 		CMP	CS:D_ZBFS,1		;=1不处理制表符
 		JBE	L_XR10
 
@@ -48,10 +65,28 @@ L_XRSCAN:
 		JZ	L_XR1
 		CALL	S_SXSM			;竖向扫描
 L_XR1:
+	IFDEF XR_TRACK
+		CALL	S_XRMARK		;找出需处理的行
+	ENDIF
 		MOV	CS:D_COL,0
 		MOV	CS:D_ROW,0
 		MOV	CX,XR_CELLS		;虚屏区长度
 		XOR	SI,SI
+	IFDEF XR_TRACK
+L_XRTOP:					;行首: 上下三行都没变则跳过
+		MOV	BL,CS:D_ROW
+		XOR	BH,BH
+		MOV	AL,CS:D_ROWD[BX]
+		OR	AL,CS:D_ROWD[BX+1]
+		OR	AL,CS:D_ROWD[BX+2]
+		TEST	AL,1
+		JNZ	L_XR2
+		ADD	SI,160
+		INC	CS:D_ROW
+		SUB	CX,80
+		JNZ	L_XRTOP
+		JMP	L_XR10
+	ENDIF
 L_XR2:
 		LODSW				;取字符
 		CMP	AL,0B0H 		;判西文制表符
@@ -127,6 +162,11 @@ L_XR9:
 		JB	L_XRCOL
 		MOV	CS:D_COL,0
 		INC	CS:D_ROW
+	IFDEF XR_TRACK
+		DEC	CX
+		JNZ	L_XRTOP
+		JMP	SHORT L_XR10
+	ENDIF
 L_XRCOL:
 		DEC	CX
 		JZ	L_XR10
@@ -164,10 +204,150 @@ L_XR12:
 		RET
 S_XR		ENDP
 
+	IFDEF XR_TRACK
+;子程序:开始一次刷新 ES=CS
+S_XRNEW 	PROC	NEAR
+		XOR	BX,BX
+L_XRN1:
+		SHR	CS:D_ROWD[BX],1 	;"下次"变为"本次"
+		INC	BX
+		CMP	BL,27
+		JB	L_XRN1
+		XOR	AL,AL
+		XCHG	AL,CS:D_XRALL
+		OR	AL,AL
+		JZ	L_XRN2
+		MOV	DI,OFFSET D_XRMAP
+		MOV	CX,250
+		MOV	AX,-1
+		REP	STOSW
+		JMP	SHORT L_XRN3
+L_XRN2:
+		CMP	CS:D_XRFAR,0
+		JZ	L_XRN5
+L_XRN3:
+		MOV	CS:D_XRFAR,0		;由本次处理重新判定
+L_XRN4:
+		DEC	BX
+		OR	CS:D_ROWD[BX],1
+		OR	BX,BX
+		JNZ	L_XRN4
+L_XRN5:
+		RET
+S_XRNEW 	ENDP
+
+;子程序:标出与虚屏区不同的行 DS=写屏区段, 出口ES=CS
+; Runs after S_SXSM, so its aliases count as changes as well.
+S_XRMARK	PROC	NEAR
+		PUSH	CS
+		POP	ES			; S_ZJZF may have changed it
+		XOR	SI,SI
+		MOV	DI,OFFSET D_XPQ
+		MOV	BX,1
+L_XRR1:
+		MOV	CX,80
+		REPE	CMPSW
+		JZ	L_XRR2
+		OR	CS:D_ROWD[BX],1
+		SHL	CX,1
+		ADD	SI,CX
+		ADD	DI,CX
+L_XRR2:
+		INC	BX
+		CMP	BL,25
+		JBE	L_XRR1
+		RET
+S_XRMARK	ENDP
+
+;子程序:记下位置DX将显示单字节(S_XRONE)或汉字(S_XRPAIR)
+; ZF=1: the same words were last painted there in the same way.
+S_XRPAIR	PROC	NEAR
+		PUSH	AX
+		MOV	AX,0F09H		;屏蔽,状态
+		JMP	SHORT L_XRSEEN
+S_XRONE:
+		PUSH	AX
+		MOV	AX,300H
+L_XRSEEN:
+		PUSH	BX
+		PUSH	CX
+		PUSH	DX
+		PUSH	AX
+		MOV	AL,20			;每行字节数
+		MUL	DH
+		MOV	CL,DL
+		AND	CL,3
+		SHL	CL,1
+		XOR	DH,DH
+		SHR	DX,1
+		SHR	DX,1
+		ADD	AX,DX
+		MOV	BX,AX
+		POP	DX			;DH=屏蔽,DL=状态
+		MOV	AX,WORD PTR CS:D_XRMAP[BX]
+		ROR	AX,CL
+		MOV	CH,AL
+		AND	CH,DH
+		NOT	DH
+		AND	AL,DH
+		OR	AL,DL
+		ROL	AX,CL
+		MOV	WORD PTR CS:D_XRMAP[BX],AX
+		XOR	CH,DL			;原状态相同?
+		MOV	AL,CS:D_SAME
+		XOR	AL,3
+		OR	DL,DL
+		JNZ	L_XRSEEN1
+		AND	AL,1			;单字节不看右边字
+L_XRSEEN1:
+		OR	AL,CH
+		POP	DX
+		POP	CX
+		POP	BX
+		POP	AX
+		RET
+S_XRPAIR	ENDP
+
+; Called on every INT 10 this driver handles, AX as the caller passed it.
+; Text or pixels may change behind the refresh. Functions that only query,
+; move the cursor or type on the prompt line do not count.
+S_XRTOUCH	PROC	NEAR
+		CMP	CS:D_XRALL,0
+		JNZ	L_XRT3
+		PUSH	AX
+		PUSH	CX
+		MOV	CX,8731H		;AH=14H: AL=0,4,5,8-10,15
+		CMP	AH,14H
+		JZ	L_XRT1
+		MOV	AL,AH
+		MOV	CX,1EE1H		;AH=0,5-7,9-0CH
+		TEST	AL,10H
+		JZ	L_XRT0
+		MOV	CX,0FF0AH		;AH=11H,13H,18H以上
+L_XRT0:
+		AND	AL,0FH
+L_XRT1:
+		CMP	AL,0FH
+		JA	L_XRT2
+		XCHG	AX,CX
+		SHR	AX,CL
+		TEST	AL,1
+		JZ	L_XRT2
+		MOV	CS:D_XRALL,1
+L_XRT2:
+		POP	CX
+		POP	AX
+L_XRT3:
+		RET
+S_XRTOUCH	ENDP
+	ENDIF
+
 ; Redraw a changed row so a byte edit can repair the rest of a DBCS run.
 ; DS:SI is the changed word, DX its position; ES is the shadow segment.
 S_XRROW		PROC	NEAR
+	IFNDEF XR_TRACK
         MOV CS:D_FIRSTCOL,DL
+	ENDIF
 		XOR	AH,AH
 		MOV	AL,DL
 		SHL	AX,1
@@ -189,6 +369,23 @@ L_XRROW:
         ADD DI,2
         JMP SHORT L_XRNEXT
 L_XRPAINT:
+	IFDEF XR_TRACK
+		PUSH	CX
+		XOR	BL,BL
+		CMP	AX,ES:[DI]
+		JNE	L_XRDIFF
+		INC	BL
+L_XRDIFF:
+		CMP	DL,79			;行尾无右边字
+		JAE	L_XRDIFF1
+		MOV	CX,[SI]
+		CMP	CX,ES:[DI+2]
+		JNE	L_XRDIFF1
+		OR	BL,2
+L_XRDIFF1:
+		POP	CX
+		MOV	CS:D_SAME,BL
+	ENDIF
 		STOSW
 		PUSH	DS
 		PUSH	ES
@@ -398,6 +595,13 @@ S_ZJZF:
 L_ZJ0:
 		CALL	S_ZBF			;取转换码
 		MOV	AL,BL
+	IFDEF XR_TRACK
+		PUSH	BX			;改动可在本行或上一行(L_QT4)
+		MOV	BL,CS:D_ROW
+		XOR	BH,BH
+		OR	WORD PTR CS:D_ROWD[BX],303H
+		POP	BX
+	ENDIF
 		MOV	ES,CS:D_B800		;B800区段
 		MOV	DI,SI
 		SUB	DI,2
@@ -723,6 +927,12 @@ L_XX1:
 		JBE	L_XX1A
 		CALL	S_ALVB			;AL制表符转成ASCII制表符
 L_XX1A:
+	IFDEF XR_TRACK
+		CALL	S_XRONE
+		JNZ	L_XX1B
+		RET				; Already on the screen.
+L_XX1B:
+	ENDIF
 		MOV	BL,CH			;当前字符属性(字符AL)
    ;子程序:显示字符AL,属性BL,位置SI
 S_XRZF:
@@ -783,7 +993,13 @@ L_XXTRAIL:
 		MOV	BL,BH			;	 属性
 		MOV	AH,CL			;当前字符
 		MOV	BH,CH			;	 属性
-        ; Keep pairing state, but do not fetch an unchanged pair wholly
+	IFDEF XR_TRACK
+		CALL	S_XRPAIR
+		JNZ	L_XXDRAW
+		RET				; Already on the screen.
+L_XXDRAW:
+	ELSE
+		; Keep pairing state, but do not fetch an unchanged pair wholly
         ; before the first changed cell. Direct S_XRHZ callers bypass this.
         PUSH DX
         INC DL
@@ -791,6 +1007,7 @@ L_XXTRAIL:
         POP DX
         JAE S_XRHZ
         RET
+	ENDIF
    ;子程序:显示汉字 前字节AH,属性BH,位置SI;后字节AL,属性BL
 S_XRHZ:
 		CMP	DL,79			;在行尾?

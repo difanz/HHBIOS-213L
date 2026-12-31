@@ -113,6 +113,7 @@ K_10ZJXP	EQU	$
 		CMP	AH,7			;判AH=7?
 		JBE	L_INT10
 L_02:
+		CALL	S_XRTOUCH
 		TEST	BYTE PTR CS:[0F6H],4	;属性寄存器初始化?
 		JZ	L_04
 		PUSH	DX
@@ -668,8 +669,11 @@ L_ZF3:
 		JZ	L_ZF4
 		INC	DH
 L_ZF4:
+		DEC	CX
+		JZ	L_ZFEND
 		CALL	S_SPDZ
-		LOOP	L_ZF3
+		JMP	L_ZF3
+L_ZFEND:
 		MOV	CS:D_KZASC,CL
 		XOR	AX,AX
 		MOV	DS,AX
@@ -679,126 +683,7 @@ S_XS		ENDP
 
 D_KZASC 	DB	0
 D_K		DW	1			;宽度
-;子程序:字模送显示缓冲区
-S_ZMXS		PROC	NEAR
-		PUSH	DI
-		PUSH	CX
-		PUSH	DX
-		MOV	DX,3CEH
-		OR	BP,BP			;异或方式?
-		JZ	L_ZM2
-		MOV	AX,1803H
-		OUT	DX,AX
-L_ZM2:
-		MOV	AX,5			;写方式0
-		OUT	DX,AX
-		XOR	AL,AL
-		MOV	AH,BL
-		MOV	CL,4
-		SHR	AH,CL			;背景色
-		OUT	DX,AX
-		MOV	AX,0F01H
-		OUT	DX,AX
-		MOV	AX,0FF08H		;位屏蔽
-		OUT	DX,AX
-		PUSH	DI
-		MOV	CX,CS:D_5D16
-		CMP	CS:D_K,2		;加宽?
-		JZ	L_ZM3A
-L_ZM3:
-		MOV	AL,ES:[DI]
-		STOSB				;置背景色
-		ADD	DI,79
-		LOOP	L_ZM3
-		JMP	SHORT L_ZM3B
-L_ZM3A:
-		MOV	AH,ES:[DI]
-		STOSB				;写背景
-		MOV	AH,ES:[DI]
-		STOSB				;写背景
-		ADD	DI,4EH
-		LOOP	L_ZM3A
-L_ZM3B:
-		POP	DI
-
-		CMP	CS:D_0054,' '
-		JZ	L_ZM7
-		XOR	AL,AL
-		MOV	AH,BL
-		AND	AH,0FH			;前景色
-		OUT	DX,AX
-		MOV	AX,0F01H
-		OUT	DX,AX
-		MOV	CX,CS:D_5D16
-		CMP	CL,16
-		JBE	L_ZM4
-		MOV	CL,16
-L_ZM4:
-		CALL	S_XQJ			;写前景
-
-		CMP	CS:D_5D16,16
-		JBE	L_ZM7
-		CMP	CS:D_KZASC,1		;判西文制表符?
-		JZ	L_ZM5
-		CMP	CS:D_0050,0A9H		;判九区制表符?
-		JNZ	L_ZM7
-L_ZM5:
-		MOV	CL,2
-		SUB	SI,CX
-		CALL	S_XQJ			;写前景
-L_ZM7:
-		MOV	AX,3			;恢复正常值
-		OUT	DX,AX
-		MOV	AX,1
-		OUT	DX,AX
-		MOV	AX,0FF08H
-		OUT	DX,AX
-
-		POP	DX
-		POP	CX
-		POP	DI
-		RET
-S_XQJ:
-		CMP	CS:D_K,2		;判加宽?
-		JZ	L_XQJ2
-L_XQJ1:
-		LODSB
-		MOV	AH,AL
-		MOV	AL,8			;位屏蔽
-		OUT	DX,AX
-		MOV	AL,ES:[DI]
-		STOSB				;写前景
-		ADD	DI,79
-		LOOP	L_XQJ1
-		RET
-L_XQJ2:
-		PUSH	BX
-L_XQJ3:
-		LODSB
-		MOV	CH,8
-L_XQJ4: 					;扩展
-		RCL	AL,1
-		LAHF
-		RCL	BX,1
-		SAHF
-		RCL	BX,1
-		DEC	CH
-		JNZ	L_XQJ4
-		MOV	AH,BH
-		MOV	AL,8
-		OUT	DX,AX
-		MOV	AH,ES:[DI]
-		STOSB
-		MOV	AH,BL
-		OUT	DX,AX
-		MOV	AH,ES:[DI]
-		STOSB
-		ADD	DI,4EH
-		DEC	CL
-		JNZ	L_XQJ3
-		POP	BX
-		RET
-S_ZMXS		ENDP
+	INCLUDE GLYPHPLN.INC
 
 ;子程序:计算光标DX在实屏区地址→DI
 S_SPDZ		PROC	NEAR

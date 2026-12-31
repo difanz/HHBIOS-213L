@@ -111,7 +111,7 @@ class LegacyVideo:
             self.callbacks.append(self.read('IN_INT10')[0])
             self.on_callback()
 
-    def enter(self, entry='INT_10', expect_return=True, **registers):
+    def enter(self, entry='INT_10', expect_return=True, limit=200000, **registers):
         self.uc.mem_write(0x8ff00, struct.pack('<3H', 0xff00, 0x1000, 0x602))
         defaults = dict(CS=0x1000, DS=0x3000, ES=0x4000, SS=0x8000, SP=0xff00,
                         AX=0xff00, BX=0x1234, CX=0x5678, DX=0x9abc,
@@ -119,7 +119,7 @@ class LegacyVideo:
         defaults.update(registers)
         for name, value in defaults.items():
             self.put(name, value)
-        self.uc.emu_start(self.address(entry), 0x1ff00, count=200000)
+        self.uc.emu_start(self.address(entry), 0x1ff00, count=limit)
         if expect_return:
             assert (self.get('CS'), self.get('IP')) == (0x1000, 0xff00)
 

@@ -25,9 +25,10 @@ class PlanarMemory:
             return
         assert port == 0x3ce and size in (1, 2)
         self.index = value & 255
-        assert self.index in (0, 1, 4, 5, 8)
+        assert self.index in (0, 1, 3, 4, 5, 8)
         if size == 2:
             self.gc[self.index] = value >> 8
+            assert self.gc[3] in (0, 0x18), 'Only replace and XOR are modelled'
 
     def input(self, uc, port, size, user):
         assert port == 0x3cf and size == 1
@@ -59,5 +60,7 @@ class PlanarMemory:
                     color = data
                     if mode == 3 or self.gc[1] & (1 << plane):
                         color = 255 if self.gc[0] & (1 << plane) else 0
+                    if self.gc[3]:
+                        color ^= self.latches[plane]
                     self.planes[plane][offset + column] = (
                         (color & mask) | (self.latches[plane] & (255 ^ mask)))

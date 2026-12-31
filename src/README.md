@@ -39,6 +39,7 @@
 | `video/SCROLWIN.INC` | CGA, EGA, HGA, VGA | |
 | `video/SCROLRNG.INC` | EGA, HGA, VGA | `E_ROW` |
 | `video/SCROLPLN.INC` | EGA, VGA | `E_LINES` |
+| `video/GLYPHPLN.INC` | EGA, VGA | `E_LINES` |
 | `video/VIDTSR.INC` | EGA, HGA, VGA | `D_LEN0` |
 | `printer/KINSOKU.INC`, `PAGESET.INC` | PRNT, PRTH | |
 
@@ -46,6 +47,29 @@ An `IF` in these files marks a difference that the original modules had. Keep it
 unless a test shows that both adapters or modules want the same code. Example:
 `S_Q` preserves CX in INT10V but leaves its result there in INT10K, so only
 INT10V copies the value before dividing the tempo.
+
+## Refresh of directly written text (EGA, VGA, HGA)
+
+Every `D_ZJXP` ticks `INT8.INC` compares B800 with the shadow page and calls
+`S_XR` on a difference. `ZJXP.INC` then keeps three marks so that it only does
+the work a change needs (`XR_TRACK`; VESA.COM has its own painter):
+
+| Mark | Meaning | Reset by |
+| --- | --- | --- |
+| `D_ROWD` | Rows whose text changed. A row is classified again if it or a neighbor has a mark. A row the classifier wrote to stays marked for the next refresh | Each refresh |
+| `D_XRFAR` | A directory branch or a half-block panel depends on rows further away, so all rows are classified. This is a precaution: today the rail between them is converted first, which marks the rows anyway | Each refresh |
+| `D_XRMAP` | How each cell was last painted: single, lead, trail or unknown. A cell with the same words and the same state is not painted | `D_XRALL` |
+
+`S_XRTOUCH` sets `D_XRALL` for every INT 10h function that can change text or
+pixels. A new function that paints must be in its masks. A new rule in
+`frame.c` that looks past the neighboring rows must set `D_XRFAR` in
+`frame.inc`, and any byte that can get a nonzero answer from `TextIsFrame` must
+pass the test at the top of `S_CORNER`. `qa/spec/test_legacy_refresh.py`
+compares this with a machine that has all marks set before every tick.
+
+Policy belongs in C, as in `frame.c`. The row loops that write glyphs stay in
+assembly: `wcc -0` needs two far pointers there and reloads ES twice per scan
+line, 10 instructions against 5.
 
 ## Before changing legacy code
 

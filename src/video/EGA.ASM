@@ -114,6 +114,7 @@ K_10ZJXP	EQU	$
 		CMP	AH,7			;3.12
 		JBE	L_INT10
 L_02:
+		CALL	S_XRTOUCH
 		TEST	BYTE PTR CS:[0F6H],4	;属性寄存器初始化?
 		JZ	L_03
 		PUSH	DX
@@ -652,176 +653,17 @@ L_ZF3:
 		JZ	L_ZF4
 		INC	DH
 L_ZF4:
+		DEC	CX
+		JZ	L_ZFEND
 		CALL	S_SPDZ
-		LOOP	L_ZF3
+		JMP	L_ZF3
+L_ZFEND:
 L_ZF5:
 		RET
 S_XS		ENDP
 
 D_K		DW	1			;=1:加宽
-;子程序:字模送显示缓冲区
-S_ZMXS		PROC	NEAR
-		PUSH	DI
-		PUSH	BX
-		PUSH	CX
-		PUSH	DX
-		OR	BP,BP			;异或方式?
-		JZ	L_ZM2
-		MOV	DX,3CEH
-		MOV	AX,1803H
-		OUT	DX,AX
-L_ZM2:
-		PUSH	DI
-		MOV	CX,14
-		XOR	AX,AX
-		CMP	CS:D_K,2		;判加宽?
-		JZ	L_ZM3A
-L_ZM3:
-		STOSB				;清原字符图形
-		ADD	DI,79
-		LOOP	L_ZM3
-		JMP	SHORT L_ZM3B
-L_ZM3A:
-		STOSW				;清原字符图形
-		ADD	DI,78
-		LOOP	L_ZM3A
-L_ZM3B:
-		POP	DI
-
-		MOV	DX,3C4H
-		MOV	AH,BL
-		AND	AH,0FH			;前景色
-		JZ	L_ZM5
-		MOV	AL,2
-		OUT	DX,AX
-		PUSH	SI
-		PUSH	DI
-		CMP	CS:D_K,2
-		JZ	L_ZM4A
-		LODSB
-		OR	AL,[SI]
-		STOSB
-		ADD	DI,79
-		INC	SI
-		MOV	CL,12
-L_ZM4:
-		MOVSB				;写前景
-		ADD	DI,79
-		LOOP	L_ZM4
-		LODSB
-		OR	AL,[SI]
-		STOSB
-		JMP	SHORT L_ZM4C
-L_ZM4A:
-		LODSB
-		OR	AL,[SI]
-		INC	SI
-		CALL	S_KZ
-		STOSW
-		ADD	DI,78
-		MOV	CL,12
-L_ZM4B:
-		LODSB
-		CALL	S_KZ
-		STOSW
-		ADD	DI,78
-		LOOP	L_ZM4B
-		LODSB
-		OR	AL,[SI]
-		CALL	S_KZ
-		STOSW
-L_ZM4C:
-		POP	DI
-		POP	SI
-L_ZM5:
-		MOV	AH,BL
-		MOV	CL,4
-		SHR	AH,CL			;背景色
-		JNZ	L_ZM6
-		ADD	SI,16
-		JMP	SHORT L_ZM8A
-L_ZM6:
-		MOV	AL,2
-		OUT	DX,AX			;置颜色
-		MOV	DX,3CEH
-		MOV	AX,1803H
-		OUT	DX,AX			;异或
-		CMP	CS:D_K,2
-		JZ	L_ZM7A
-		LODSB
-		OR	AL,[SI]
-		INC	SI
-		NOT	AL
-		XCHG	AL,ES:[DI]		;置背景
-		ADD	DI,80
-		MOV	CL,12
-L_ZM7:
-		LODSB
-		NOT	AL
-		XCHG	AL,ES:[DI]		;置背景
-		ADD	DI,80
-		LOOP	L_ZM7
-		LODSB
-		OR	AL,[SI]
-		INC	SI
-		NOT	AL
-		XCHG	AL,ES:[DI]		;置背景
-		JMP	SHORT L_ZM8
-L_ZM7A:
-		LODSB
-		OR	AL,[SI]
-		INC	SI
-		CALL	S_KZ
-		NOT	AX
-		XCHG	AL,ES:[DI]		;置背景
-		XCHG	AH,ES:[DI+1]		;置背景
-		ADD	DI,80
-		MOV	CL,12
-L_ZM7B:
-		LODSB
-		CALL	S_KZ
-		NOT	AX
-		XCHG	AL,ES:[DI]		;置背景
-		XCHG	AH,ES:[DI+1]		;置背景
-		ADD	DI,80
-		LOOP	L_ZM7B
-		LODSB
-		OR	AL,[SI]
-		INC	SI
-		CALL	S_KZ
-		NOT	AX
-		XCHG	AL,ES:[DI]		;置背景
-		XCHG	AH,ES:[DI+1]		;置背景
-L_ZM8:
-		MOV	AX,3
-		OUT	DX,AX
-L_ZM8A:
-		MOV	DX,3C4H
-		MOV	AX,0F02H
-		OUT	DX,AX
-
-		POP	DX
-		POP	CX
-		POP	BX
-		POP	DI
-		RET
-;子程序:字节AL扩展AL->AX
-S_KZ:
-		PUSH	BX
-		MOV	CH,8
-L_KZ1:					       ;扩展
-		RCL	AL,1
-		LAHF
-		RCL	BX,1
-		SAHF
-		RCL	BX,1
-		DEC	CH
-		JNZ	L_KZ1
-		MOV	AX,BX
-		XCHG	AH,AL
-		POP	BX
-		RET
-S_ZMXS		ENDP
+	INCLUDE GLYPHPLN.INC
 
 ;子程序:计算光标DX在实屏区地址→DI
 S_SPDZ		PROC	NEAR

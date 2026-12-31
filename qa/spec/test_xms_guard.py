@@ -95,9 +95,7 @@ def test_ems_font_leaves_the_xms_driver_alone(vesa_driver):
     assert hooked(vesa_driver, kind=2).uc.mem_read(SITE, 5) == UNHOOKED
 
 
-@pytest.mark.dos
-@pytest.mark.parametrize('residency', ['', ' /N'], ids=['UMB', 'conventional'])
-def test_dos_unload_restores_the_xms_driver(dosbox_binary, guest_build, tmp_path, residency):
+def build_guest(guest_build, tmp_path):
     for path in guest_build.glob('*.COM'):
         shutil.copy2(path, tmp_path)
     for name in ('xmsentry', 'memory'):
@@ -107,6 +105,12 @@ def test_dos_unload_restores_the_xms_driver(dosbox_binary, guest_build, tmp_path
     for name in ('HZK16', 'HH20.FNT'):
         shutil.copy2(ROOT/'fonts'/name, tmp_path)
     keyboard_config(tmp_path)
+
+
+@pytest.mark.dos
+@pytest.mark.parametrize('residency', ['', ' /N'], ids=['UMB', 'conventional'])
+def test_dos_unload_restores_the_xms_driver(dosbox_binary, guest_build, tmp_path, residency):
+    build_guest(guest_build, tmp_path)
     files = run_dos(dosbox_binary, tmp_path, [
         'MEMORY BEFORE.TXT', 'XMSENTRY BEFORE.BIN', 'READ5', 'CKBD', 'VESA'+residency,
         'XMSENTRY LOADED.BIN', 'MEMORY off', 'XMSENTRY FREE.BIN', 'MEMORY FREE.TXT'], timeout=40,

@@ -118,38 +118,50 @@ S_KHTC		PROC	NEAR
 L_TC1A:
 		MOV	ES,D_A000		;显示缓冲区段
 		MOV	DI,D_DI 		;本行首在显示缓冲区地址
-		MOV	DH,E_LINES
-L_TC2:
-		PUSH	DI
-		XOR	AL,AL
-		MOV	CL,DL
-		REP	STOSB			;清一行
-		POP	DI
-
-		MOV	CL,DL
 		PUSH	DX
 		PUSH	AX
 		MOV	DX,3C4H
-		MOV	AH,BH
-		MOV	AL,2
-		OUT	DX,AX			;置填充属性
-		PUSH	DI
-		MOV	AL,0FFH
-		REP	STOSB			;填充
-		POP	DI
-		CMP	CS:D_67,6
-		JZ	L_TC3
-		SUB	DI,80
-		JMP	SHORT L_TC4
-L_TC3:
-		ADD	DI,80
-L_TC4:
-		MOV	AX,0F02H
-		OUT	DX,AX			;置四个位面
+		MOV	AX,0F02H		;置四个位面
+		OUT	DX,AX
+		MOV	DX,3CEH
+		XOR	AL,AL
+		MOV	AH,BH			;填充色
+		OUT	DX,AX
+		MOV	AX,0F01H
+		OUT	DX,AX
 		POP	AX
 		POP	DX
-		DEC	DH
+		CMP	DL,80
 		JNZ	L_TC2
+		MOV	CX,E_LINES*40		;整行时各扫描线相连
+		CMP	CS:D_67,6
+		JZ	L_TC1B
+		DEC	DI			;下滚时从高地址填起
+L_TC1B:
+		REP	STOSW
+		JMP	SHORT L_TC5
+L_TC2:
+		MOV	DH,E_LINES
+L_TC3:
+		MOV	CL,DL
+		PUSH	DI
+		REP	STOSB			;填充
+		POP	DI
+		ADD	DI,80
+		CMP	CS:D_67,6
+		JZ	L_TC4
+		SUB	DI,160
+L_TC4:
+		DEC	DH
+		JNZ	L_TC3
+L_TC5:
+		PUSH	DX
+		PUSH	AX
+		MOV	DX,3CEH
+		MOV	AX,1
+		OUT	DX,AX
+		POP	AX
+		POP	DX
 		POP	DI
 
 		PUSH	CS
