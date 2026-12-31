@@ -77,6 +77,13 @@ resident conventional/UMB buffer. XMS owns A20 handling during these moves;
 the driver does not take over the host's memory allocator. See the original
 [XMS specification](https://jnz.dk/swag/FAQ/0053.PAS.html).
 
+READ5 also hooks the driver's entry point, as that specification describes, and
+counts the calls in progress in `D_XMSBUSY` ([109H]; [107H] holds 5835H). The
+timer refresh of VGA, EGA and HGA waits for the next tick while the count is not
+zero, because a block move need not be reentrant. Unload restores the entry. If
+another program hooked it after READ5, the unload request is ignored. READ4 has
+no such guard.
+
 READ6 rejects an already-present DPMI host, XMS manager or EMS manager before
 reading CMOS or copying a font. This check cannot prevent a manager or extender
 started **after** READ6 from reusing its unreserved memory. Do not combine READ6

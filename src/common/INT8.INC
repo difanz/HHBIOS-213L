@@ -29,12 +29,38 @@ K_INT8	EQU	$
 		DEC	CS:D_8
 		TEST	CS:D_8,7
 		JNZ	L_8001
+		CALL	S_XMSBUSY
+		JNZ	L_8002
 		INC	CS:IN_INT10
 		STI
 		CALL	S_0800			;执行INT8
 L_8001:
 		IRET
+L_8002:
+		INC	CS:D_8			;下一时钟再试
+		IRET
 INT_8		ENDP
+
+;子程序:READ5是否正在使用XMS驱动 ZF=0忙
+; The interrupted program may be inside the driver, and a refresh may fetch
+; glyphs through it. Other font readers have no D_XMSID and are never busy.
+S_XMSBUSY	PROC	NEAR
+		PUSH	DS
+		PUSH	BX
+		XOR	BX,BX
+		MOV	DS,BX
+		MOV	DS,DS:[7FH*4+2]
+		CMP	WORD PTR DS:[107H],5835H
+		JNZ	L_XB1
+		CMP	BYTE PTR DS:[109H],BL
+		JMP	SHORT L_XB2
+L_XB1:
+		CMP	BL,BL
+L_XB2:
+		POP	BX
+		POP	DS
+		RET
+S_XMSBUSY	ENDP
 
 ;子程序:执行INT8
 S_0800		PROC	NEAR

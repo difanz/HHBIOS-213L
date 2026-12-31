@@ -12,6 +12,8 @@ START:		JMP	BEGIN
 
 D_HANDJ 	DW	0			;[103H]
 D_HANDF 	DW	0			;[105H]
+D_XMSID 	DW	5835H			;[107H] 有D_XMSBUSY的标志
+D_XMSBUSY	DB	0			;[109H] 正在执行的XMS调用层数
 
 D_XMS		DD	0			;XMS驱动模块地址
 D_CX		DW	32,0			;传送字节数
@@ -22,7 +24,63 @@ D_SSEG		DW	0
 D_TOFF		DW	80H			;32位目标地址CS:80H
 D_TSEG		DW	0
 
+XMS_HOOKED	EQU	1
 	INCLUDE EXIT.INC
+
+D_XMSSITE	DD	0			;被改写的XMS入口,0=未挂接
+D_XMSNEXT	DD	0			;    其后的原代码
+
+; Count the calls in progress inside the XMS driver. Its block move need not
+; be reentrant, so a display driver's timer must not fetch a glyph through
+; INT 7FH during one: INT8.INC reads D_XMSBUSY first. The first five bytes are
+; the hook point the XMS specification requires, for the next program.
+S_XMSHOOK	PROC	FAR
+		DB	0EBH,3,90H,90H,90H	;JMP SHORT $+5
+		INC	CS:D_XMSBUSY
+		CALL	CS:D_XMSNEXT
+		PUSHF
+		DEC	CS:D_XMSBUSY
+		POPF
+		RET
+S_XMSHOOK	ENDP
+
+;子程序:撤除XMS挂接. CF=1: 其后另有程序挂接,不能撤除. 只改标志
+S_XMSOFF	PROC	NEAR
+		PUSH	AX
+		PUSH	DI
+		PUSH	ES
+		LES	DI,CS:D_XMSSITE
+		MOV	AX,ES
+		OR	AX,DI
+		JZ	L_XO2			;未挂接,CF=0
+		CMP	WORD PTR CS:S_XMSHOOK,03EBH
+		JNZ	L_XO1
+		CMP	BYTE PTR ES:[DI],0EAH
+		JNZ	L_XO1
+		CMP	WORD PTR ES:[DI+1],OFFSET S_XMSHOOK
+		JNZ	L_XO1
+		MOV	AX,CS
+		CMP	ES:[DI+3],AX
+		JNZ	L_XO1
+		PUSHF
+		CLI
+		MOV	WORD PTR ES:[DI],03EBH
+		MOV	WORD PTR ES:[DI+2],9090H
+		MOV	BYTE PTR ES:[DI+4],90H
+		XOR	AX,AX
+		MOV	WORD PTR CS:D_XMSSITE,AX
+		MOV	WORD PTR CS:D_XMSSITE+2,AX
+		POPF
+		CLC
+		JMP	SHORT L_XO2
+L_XO1:
+		STC
+L_XO2:
+		POP	ES
+		POP	DI
+		POP	AX
+		RET
+S_XMSOFF	ENDP
 
 S_EX		PROC	NEAR
 		PUSH	CS
@@ -251,8 +309,41 @@ S_SETINT	PROC	NEAR
 		MOV	AX,257FH		;建中断
 		INT	21H
 	INCLUDE EXIT1.INC			;1.24
+		CALL	S_XMSON
 		RET
 S_SETINT	ENDP
+
+;子程序:挂接XMS驱动 DS=驻留段
+; Follow the far jumps of earlier hooks to the short jump and replace that.
+; An unknown entry, or one in ROM, stays as it is; READ5 then works unguarded.
+S_XMSON 	PROC	NEAR
+		LES	DI,D_XMS
+		MOV	CX,16
+L_XN1:
+		CMP	WORD PTR ES:[DI],03EBH
+		JZ	L_XN2
+		CMP	BYTE PTR ES:[DI],0EAH
+		JNZ	L_XN3
+		LES	DI,ES:[DI+1]
+		LOOP	L_XN1
+L_XN3:
+		RET
+L_XN2:
+		LEA	AX,[DI+5]
+		MOV	WORD PTR D_XMSNEXT,AX
+		MOV	WORD PTR D_XMSNEXT+2,ES
+		PUSHF
+		CLI
+		MOV	BYTE PTR ES:[DI],0EAH
+		MOV	WORD PTR ES:[DI+1],OFFSET S_XMSHOOK
+		MOV	ES:[DI+3],DS
+		POPF
+		CMP	BYTE PTR ES:[DI],0EAH
+		JNZ	L_XN3
+		MOV	WORD PTR D_XMSSITE,DI
+		MOV	WORD PTR D_XMSSITE+2,ES
+		RET
+S_XMSON 	ENDP
 
 ;子程序:拷贝字库 AL=字库名(J,F)
 S_READ		PROC	NEAR
