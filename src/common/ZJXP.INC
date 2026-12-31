@@ -82,11 +82,11 @@ L_XR3A:
 		JAE	L_XR4
 		CMP	CX,1			;1个
 		JZ	L_XR5
-		CMP	AL,0DFH 		;专为FOXPRO设 2-3个上半块
+		CMP	AL,0DFH 		;专为FOXPRO设 2-3个0DFH
 		JZ	L_XR4
 		CMP	CX,2			;2个
 		JZ	L_XR5
-		CMP	AL,0C4H 		;─ 三个一样
+		CMP	AL,0C4H 		;三个一样
 		JZ	L_XR4
 		CMP	AL,0CDH 		;双横
 		JNZ	L_XR5			;			1.18
@@ -236,9 +236,9 @@ S_QTZF		PROC	NEAR
 		JNZ	L_QT1
 		RET
 L_QT1:
-		CMP	AL,0B2H 		;浅网 中网 深网			1.16
+		CMP	AL,0B2H 		;0B0H 0B1H 0B2H			1.16
 		JBE	L_QT11
-		CMP	AL,0DBH 		;实块 上半块 下半块
+		CMP	AL,0DBH 		;0DBH 0DFH 0DCH
 		JB	L_QT3
 L_QT11:
 		CALL	S_ZBF			;取转换码

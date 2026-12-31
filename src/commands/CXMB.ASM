@@ -1099,11 +1099,11 @@ L_1610:
 		MOV	D_W,AL
 
 		MOV	AL,D_Q
-		SUB	AL,176
+		SUB	AL,0B0H
 		MOV	BX,94
 		MUL	BL
 		MOV	BL,D_W
-		SUB	BL,161
+		SUB	BL,0A1H
 		ADD	AX,BX
 		SHL	AX,1
 		ADD	AX,OFFSET D_BUF
@@ -1177,7 +1177,7 @@ L_1682:
 		INT	10H
 		MOV	AH,8			;È¡ÆÁÄ»ÉÏµÄ¸ßÆµ×Ö
 		INT	10H
-		CMP	AL,176			;ÅÐºº×Ö?
+		CMP	AL,0B0H			;ÅÐºº×Ö?
 		JBE	L_1700
 		MOV	D_Q,AL			;Ç°×Ö½Ú
 		INC	DX
@@ -1185,7 +1185,7 @@ L_1682:
 		INT	10H
 		MOV	AH,8
 		INT	10H
-		CMP	AL,160			;ÅÐ
+		CMP	AL,0A0H			;ÅÐ
 		JBE	L_1700
 		MOV	D_W,AL			;ºó×Ö½Ú
 
@@ -1211,10 +1211,10 @@ L_1700:
 		JBE	L_1682
 		RET
 S_1701:
-		SUB	DH,176
+		SUB	DH,0B0H
 		MOV	AL,94
 		MUL	DH
-		SUB	DL,161
+		SUB	DL,0A1H
 		XOR	DH,DH
 		ADD	AX,DX
 		SHL	AX,1

@@ -597,7 +597,7 @@ L_742:
 		MOV	AH,2
 		INT	10H
 		POP	DX
-		CMP	AL,179			;'©¦'
+		CMP	AL,0B3H			;'©¦'
 		JNZ	L_744
 		MOV	DL,0C2H 		;'©Ð'
 		CALL	S_XSDL
@@ -703,9 +703,9 @@ L_811:
 		INT	10H
 		POP	DX
 
-		CMP	AL,179			;'©¦'
+		CMP	AL,0B3H			;'©¦'
 		JZ	L_830
-		CMP	AL,186			;'Ë«Êú'
+		CMP	AL,0BAH			;'Ë«Êú'
 		JZ	L_830
 		CMP	D_C,1
 		JNZ	L_822
@@ -815,56 +815,56 @@ L_890:
 		POP	DX
 		CMP	AL,' '
 		JZ	L_980
-		CMP	AL,196			;'©¤'
+		CMP	AL,0C4H			;'©¤'
 		JNZ	L_910
 		MOV	AX,'©¤'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_910:
-		CMP	AL,205			;'Ë«ºá'
+		CMP	AL,0CDH			;'Ë«ºá'
 		JNZ	L_920
 		MOV	AX,'©¥'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_920:
-		CMP	AL,194			;'©Ð'
+		CMP	AL,0C2H			;'©Ð'
 		JNZ	L_930
 		MOV	AX,'©Ð'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_930:
-		CMP	AL,209			;'Ë«ºáµ¥ÏÂ'
+		CMP	AL,0D1H			;'Ë«ºáµ¥ÏÂ'
 		JNZ	L_940
 		MOV	AX,'©Ó'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_940:
-		CMP	AL,218			;'©°'
+		CMP	AL,0DAH			;'©°'
 		JNZ	L_950
 		MOV	AX,'©°'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_950:
-		CMP	AL,201			;'Ë«Ïß×óÉÏ½Ç'
+		CMP	AL,0C9H			;'Ë«Ïß×óÉÏ½Ç'
 		JNZ	L_960
 		MOV	AX,'©³'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_960:
-		CMP	AL,191			;'©´'
+		CMP	AL,0BFH			;'©´'
 		JNZ	L_970
 		MOV	AX,'©´'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_980
 L_970:
-		CMP	AL,187			;'Ë«ÏßÓÒÉÏ½Ç'
+		CMP	AL,0BBH			;'Ë«ÏßÓÒÉÏ½Ç'
 		JNZ	L_980
 		MOV	AX,'©·'
 		XCHG	AH,AL
@@ -1013,77 +1013,77 @@ L_1140:
 		INT	10H
 		MOV	AH,8
 		INT	10H
-		CMP	AL,128
+		CMP	AL,80H
 		JA	L_1160
 		CMP	BL,1
 		JZ	L_1160
 		MOV	AX,'  '
 		STOSW
 L_1160:
-		CMP	AL,196			;'©¤'
+		CMP	AL,0C4H			;'©¤'
 		JNZ	L_1170
 		MOV	AX,'©¤'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1170:
-		CMP	AL,179			;'©¦'
+		CMP	AL,0B3H			;'©¦'
 		JNZ	L_1180
 		MOV	AX,'©¦'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1180:
-		CMP	AL,186			;'Ë«Êú'
+		CMP	AL,0BAH			;'Ë«Êú'
 		JNZ	L_1190
 		MOV	AX,'©§'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1190:
-		CMP	AL,194			;'©Ð'
+		CMP	AL,0C2H			;'©Ð'
 		JNZ	L_1200
 		MOV	AX,'©Ð'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1200:
-		CMP	AL,193			;'©Ø'
+		CMP	AL,0C1H			;'©Ø'
 		JNZ	L_1210
 		MOV	AX,'©Ø'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1210:
-		CMP	AL,195			;'©À'
+		CMP	AL,0C3H			;'©À'
 		JNZ	L_1220
 		MOV	AX,'©À'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1220:
-		CMP	AL,199			;'Ë«Êúµ¥ÓÒ'
+		CMP	AL,0C7H			;'Ë«Êúµ¥ÓÒ'
 		JNZ	L_1230
 		MOV	AX,'©Ä'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1230:
-		CMP	AL,180			;'©È'
+		CMP	AL,0B4H			;'©È'
 		JNZ	L_1240
 		MOV	AX,'©È'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1240:
-		CMP	AL,182			;'Ë«Êúµ¥×ó'
+		CMP	AL,0B6H			;'Ë«Êúµ¥×ó'
 		JNZ	L_1250
 		MOV	AX,'©Ì'
 		XCHG	AH,AL
 		STOSW
 		JMP	SHORT L_1260
 L_1250:
-		CMP	AL,197			;'©à'
+		CMP	AL,0C5H			;'©à'
 		JNZ	L_1260
 		MOV	AX,'©à'
 		XCHG	AH,AL
@@ -1100,7 +1100,7 @@ L_1260:
 		INT	10H
 		MOV	AH,8
 		INT	10H
-		CMP	AL,128
+		CMP	AL,80H
 		JA	L_1270
 		MOV	CL,D_L[BX-1]
 		OR	CL,CL
@@ -1109,7 +1109,7 @@ L_1260:
 		MOV	AL,' '
 		REP	STOSB
 L_1270:
-		CMP	AL,196			;'©¤'
+		CMP	AL,0C4H			;'©¤'
 		JNZ	L_1280
 		MOV	CL,D_L[BX-1]
 		OR	CL,CL

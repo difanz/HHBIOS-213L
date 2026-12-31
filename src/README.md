@@ -19,8 +19,10 @@
 - `.gitattributes` keeps Git from converting the GB2312 files. To read their
   diffs as UTF-8, run this once per clone:
   `git config diff.gb2312.textconv "iconv -f GB2312 -t UTF-8"`
-- In comments, write a CP437 code in hex, or use the GB2312 frame character for
-  single lines. A raw CP437 byte is half of a Chinese character to an editor.
+- Write CP437 codes in hex, such as `0B3H`, in operands and in comments. A
+  comment may add the GB2312 frame character or a name (`双竖`). A raw CP437 byte
+  is half of a Chinese character to an editor. Keep counts and sizes decimal:
+  `160` in `HZPOS.INC` is the bytes in one text row, not a character.
 - The build converts `setup/*.c` and `docs/README.DOS` to GB2312, so they may
   use only characters that GB2312 has.
 - C code tests double-byte ranges with `common/gb2312.h`. The assembly modules

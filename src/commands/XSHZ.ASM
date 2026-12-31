@@ -384,11 +384,11 @@ L_185:
 		POP	AX
 		PUSH	AX
 		MOV	AL,D_Q
-		ADD	AL,160			;前字节
+		ADD	AL,0A0H			;前字节
 		MOV	AH,9
 		INT	10H
 		POP	AX
-		ADD	AL,160			;后字节
+		ADD	AL,0A0H			;后字节
 		MOV	AH,9
 		INT	10H
 L_186:
@@ -609,11 +609,11 @@ L_275:
 		POP	AX
 		PUSH	AX
 		MOV	AL,D_Q
-		ADD	AL,160			;前字节
+		ADD	AL,0A0H			;前字节
 		MOV	AH,9
 		INT	10H
 		POP	AX
-		ADD	AL,160			;后字节
+		ADD	AL,0A0H			;后字节
 		MOV	AH,9
 		INT	10H
 L_276:
