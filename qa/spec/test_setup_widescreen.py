@@ -1,6 +1,7 @@
 """Actual DOS setup, BIOS mode discovery and wide console scanout."""
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -70,19 +71,26 @@ def assert_text_pixels(shot,text,pairs,font):
 
 
 @pytest.mark.parametrize('width,height,rows',[
-    (1280,720,25),(1280,800,25),(1920,1080,43),(1920,1080,50),(1920,1200,50)])
+    (1280,720,25),(1280,800,25),(1920,1080,43),(1920,1080,50),(1920,1200,50),(1920,1440,50)])
 def test_generated_wide_console(dosbox_binary,setup_guest,vesa_build,pytestconfig,
                                 width,height,rows):
     copy_probes(setup_guest,vesa_build)
     text,pairs = sample(rows)
     (setup_guest/'INPUT.BIN').write_bytes(b'\1'+text)
     shots = pytestconfig.getoption('--screenshots')
-    files = run_dos(dosbox_binary,setup_guest,[
-        'SNAPSHOT font','SETUP /REPORT > MODES.TXT',
-        f'SETUP /AUTO /VIDEO:{width}x{height} /TEXT:80x{rows} /IME:NONE',
-        'CALL HHBIOS.BAT > LOAD.TXT','VESATEST resident','SNAPSHOT'],
-        settings=HD_SETTINGS,timeout=120,physical_keys=shots,screenshots=shots,
-        desktop_size=(max(width,1280),max(height,1024)))
+    try:
+        files = run_dos(dosbox_binary,setup_guest,[
+            'SNAPSHOT font','SETUP /REPORT > MODES.TXT',
+            f'SETUP /AUTO /VIDEO:{width}x{height} /TEXT:80x{rows} /IME:NONE',
+            'CALL HHBIOS.BAT > LOAD.TXT','VESATEST resident','SNAPSHOT'],
+            settings=HD_SETTINGS,timeout=120,physical_keys=shots,screenshots=shots,
+            desktop_size=(max(width,1280),max(height,1024)))
+    except AssertionError:
+        # DOSBox-X releases differ in the wide modes that their VBE BIOS lists.
+        modes = setup_guest/'MODES.TXT'
+        if modes.exists() and f'={width}x{height};' not in modes.read_text():
+            pytest.skip(f'emulator lists no {width}x{height} mode')
+        raise
     assert 'HHBIOS load failed' not in files['LOAD.TXT'].read_text()
     abi = files['RESIDENT.BIN'].read_bytes()
     assert struct.unpack_from('<HH',abi,20) == (width,height)
@@ -115,9 +123,11 @@ def test_edid_bios_selection_is_checked(dosbox_binary,setup_guest,edid_bios,kind
                                        '1366x768' if kind=='unavailable' else '1920x1080')
     if kind=='native':
         assert report['EDID_BIOS_MODE']=='1'
-        mode, = [key[9:] for key,value in report.items()
-                  if key.startswith('VBE_MODE_') and value.startswith('1920x1080;')]
-        assert f'/M:{int(mode,16):X}' in files['HHBIOS.BAT'].read_text()
+        # The BIOS may list the same size at several color depths.
+        modes = {int(key[9:],16) for key,value in report.items()
+                 if key.startswith('VBE_MODE_') and value.startswith('1920x1080;')}
+        chosen = re.search(r'/M:([0-9A-F]+)',files['HHBIOS.BAT'].read_text())
+        assert chosen and int(chosen[1],16) in modes
     else:
         assert 'HHBIOS.BAT' not in files and '213L.INI' not in files
 
