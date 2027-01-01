@@ -11,8 +11,9 @@ enum CornerFlags {
   kBottomRight = kCorner
 };
 
-/* CP437 B7..DA. Zero entries are not corners. */
-static const TextByte kCorners[0xda - 0xb7 + 1] = {
+/* CP437 B7..DA. Zero entries are not corners. S_CORNER in frame.inc reads
+ * the same table, and knows the values of the flags above. */
+const TextByte TextCorners[0xda - 0xb7 + 1] = {
     /* B7..BF */ kTopRight,
     kTopRight | kDoubleBar,
     0,
@@ -54,7 +55,7 @@ static TextByte Corner(TextByte ch) {
   if (ch < 0xb7 || ch > 0xda) {
     return 0;
   }
-  return kCorners[ch - 0xb7];
+  return TextCorners[ch - 0xb7];
 }
 
 static int IsVertical(TextByte ch) {

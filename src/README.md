@@ -74,6 +74,20 @@ A single frame byte can only join a neighbor that is already an alias, which is
 at most `0A0H`. `S_QTZF` tests the four neighbors for that first, because most
 frame-range bytes in Chinese text are halves of Hanzi.
 
+Three shortcuts keep the classifier away from cells it has no rule for:
+
+- `S_CORNER` looks for the bar beside a corner, or the corner beside a bar,
+  before it calls `TextIsFrame`. It reads the table `TextCorners` of `frame.c`
+  and knows its flag values.
+- The row loop in `S_XR` skips a lone byte with no alias beside it and no bar
+  above or below.
+- `S_SXSM` scans only columns with a vertical bar in or next to a changed row.
+  A conversion can change the answer of the next column, and marks its rows for
+  the next refresh.
+
+`qa/spec/test_frame_shortcuts.py` compares them with the full work. Extend the
+shortcuts together with the rules.
+
 A scroll in VESA.COM moves text and shadow together, so a comparison cannot
 find the rows at the edges of the block. `MarkScroll` marks them.
 

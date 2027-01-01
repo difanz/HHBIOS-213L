@@ -35,6 +35,7 @@ extrn font_kind:word, font_entry:dword
 extrn font_sync:near, font_custom:byte, font_pass:word
 extrn direct_resident:byte, row_limit:word
 extrn font_name:byte, font_draw:near
+extrn strip_cells:word, strip_limit:word, strip_position:word, strip_attribute:word
 extrn font_selected:byte
 start: jmp install
 
@@ -1185,7 +1186,32 @@ refresh_hanzi:
 classifier_policy endp
 
 ; Cells are collected into strips by the raster module.
+; A blank that continues the open strip only makes it longer. Screens are
+; mostly blanks, and raster_packed_cell would do no more for them.
 S_XSZF proc near
+    cmp al,20h
+    jne cell_draw
+    test cs:font_custom[32],1
+    jnz cell_draw
+    push ax
+    mov ax,cs:strip_cells
+    or ax,ax
+    jz cell_slow
+    cmp ax,cs:strip_limit
+    je cell_slow
+    add ax,cs:strip_position
+    cmp ax,dx
+    jne cell_slow
+    mov al,byte ptr cs:strip_attribute
+    xor al,bl
+    test al,0f0h
+    jnz cell_slow
+    inc cs:strip_cells
+    pop ax
+    ret
+cell_slow:
+    pop ax
+cell_draw:
     xor ah,ah
     jmp draw_font
 S_XSZF endp

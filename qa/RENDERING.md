@@ -54,7 +54,8 @@ the capture, the picture after it went home, and a full repaint.
 Every cell, on every backend, goes through `raster_packed_cell`. It ORs the
 glyph's packed rows into a 1-bpp strip in conventional memory. The strip is
 flushed when the next cell is not adjacent, its colors differ, the strip is
-full, or anything else draws. A blank cell joins a strip of any ink color. A
+full, or anything else draws. `S_XSZF` extends an open strip by a
+blank itself, without `raster_packed_cell`. A blank cell joins a strip of any ink color. A
 Hanzi of one color and up to 12 pixels per half is ORed in one pass
 (`raster_pair`).
 

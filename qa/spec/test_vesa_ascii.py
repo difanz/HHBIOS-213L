@@ -119,7 +119,10 @@ def test_classifier_state_changes_force_full_refresh(vesa_driver, classified_pag
     machine.uc.mem_write(base, bytes(text))
     refresh(machine)
     assert sum(writes) == len(text)
-    assert len(glyphs) > 1000
+    # Blanks extend the open strip without a glyph, so count the other cells.
+    # Two of them can share one call as a Hanzi.
+    inked = sum(byte != 32 for byte in text[::2])
+    assert inked/2 <= sum(code != 32 for code in glyphs) <= inked
 
 
 def test_ascii_directory_anchor_reclassifies_unchanged_branch(vesa_driver, classified_page):

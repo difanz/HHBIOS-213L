@@ -26,6 +26,8 @@ XR_MARKS	EQU	50+2
 	ENDIF
 D_ROWD		DB	XR_MARKS DUP(0)	;行标志(首尾各多一行):
 					;位0=本次需处理,位1=下次需处理
+D_SXCH		DB	0,0			;=1 竖向扫描写入了转换码: 全页,本列
+D_SXCOL 	EQU	80H			;81字节,=1该列需竖向扫描. 驻留后命令行区空闲
 	IFDEF XR_MAP
 D_SAME		DB	0		;位0=本字未变,位1=右边字未变
 D_XRMAP		DB	501 DUP(0)	;每字2位: 0=单字节,1=汉字前,2=汉字后
@@ -64,11 +66,16 @@ L_XRSCAN:
 		CMP	CS:D_ZBFS,1		;=1不处理制表符
 		JBE	L_XR10
 
+		MOV	AH,1
+		CALL	S_XRMARK		;找出需处理的行
 		CMP	CS:D_ZBFS,2		;=2处理部分制表符
 		JZ	L_XR1
 		CALL	S_SXSM			;竖向扫描
+		CMP	CS:D_SXCH,0
+		JZ	L_XR1
+		MOV	AH,3			;新转换码也算改变,下次再查一遍
+		CALL	S_XRMARK
 L_XR1:
-		CALL	S_XRMARK		;找出需处理的行
 		MOV	CS:D_ROW,0
 		XOR	SI,SI
 L_XRTOP:				;行首: 上下三行都没变则跳过
@@ -97,6 +104,48 @@ L_XRNXT:
 		JBE	L_XRTOP
 		JMP	L_XR10
 L_XRONE:
+		; A lone byte inside Chinese text, the usual case: no alias
+		; beside it, so S_QTZF has no rule for it, and no vertical bar
+		; above or below, so it is no corner. Skip both.
+		CMP	AL,0B3H
+		JB	L_XRFULL
+		CMP	AL,0DAH
+		JA	L_XRFULL
+		CMP	AL,0C4H 		;横线的角在左右两边
+		JZ	L_XRFULL
+		CMP	AL,0CDH
+		JZ	L_XRFULL
+		CMP	CS:D_ZBFS,3
+		JNZ	L_XRFULL
+		MOV	BL,CS:D_ROW		;首行末行没有上下行
+		OR	BL,BL
+		JZ	L_XRFULL
+		CMP	BL,XR_LASTROW
+		JE	L_XRFULL
+		MOV	BL,[SI]
+		CMP	BL,0A0H
+		JBE	L_XRFULL
+		CMP	BL,AL			;可能连续多个
+		JZ	L_XRFULL
+		CMP	BL,0C4H 		;可能是目录树
+		JZ	L_XRFULL
+		CMP	BYTE PTR [SI-4],0A0H
+		JBE	L_XRFULL
+		MOV	BL,[SI-80*2-2]
+		CMP	BL,0A0H
+		JBE	L_XRFULL
+		CMP	BL,0B3H
+		JZ	L_XRFULL
+		CMP	BL,0BAH
+		JZ	L_XRFULL
+		MOV	BL,[SI+80*2-2]
+		CMP	BL,0A0H
+		JBE	L_XRFULL
+		CMP	BL,0B3H
+		JZ	L_XRFULL
+		CMP	BL,0BAH
+		JNZ	L_XR9
+L_XRFULL:
 	IFDEF XR_CUSTOM
 		CALL	S_CUSTOM
 		JNZ	L_XR9
@@ -240,7 +289,7 @@ L_XRN5:
 S_XRNEW 	ENDP
 
 ;子程序:标出与虚屏区不同的行 DS=写屏区段, 出口ES=CS
-; Runs after S_SXSM, so its aliases count as changes as well.
+; AH = bits to set. Runs again after S_SXSM if that wrote aliases.
 S_XRMARK	PROC	NEAR
 		PUSH	CS
 		POP	ES			; S_ZJZF may have changed it
@@ -251,7 +300,7 @@ L_XRR1:
 		MOV	CX,80
 		REPE	CMPSW
 		JZ	L_XRR2
-		OR	CS:D_ROWD[BX],1
+		OR	CS:D_ROWD[BX],AH
 		SHL	CX,1
 		ADD	SI,CX
 		ADD	DI,CX
@@ -777,11 +826,55 @@ rail_end_done:
 S_RAILEND endp
 
 ;子程序:竖向扫描
+; A column can only have a new answer if it has a bar in or next to a changed
+; row: an anchor touches the end of the bar. Other columns keep the answer of
+; the last refresh. A conversion can also give the next column a new neighbor.
 S_SXSM		PROC	NEAR
+		MOV	CS:D_SXCH,0
+		PUSH	CS
+		POP	ES
+		MOV	DI,D_SXCOL
+		XOR	AX,AX
+		MOV	CX,40
+		REP	STOSW
+		XOR	BX,BX
+		XOR	SI,SI
+L_SXR1:
+		MOV	AL,CS:D_ROWD[BX]
+		OR	AL,CS:D_ROWD[BX+1]
+		OR	AL,CS:D_ROWD[BX+2]
+		TEST	AL,1
+		JNZ	L_SXR2
+		ADD	SI,160
+		JMP	SHORT L_SXR6
+L_SXR2:
+		MOV	DI,D_SXCOL
+		MOV	CX,80
+L_SXR3:
+		LODSW
+		CMP	AL,0B3H 		;│
+		JZ	L_SXR4
+		CMP	AL,0BAH 		;双竖
+		JNZ	L_SXR5
+L_SXR4:
+		MOV	BYTE PTR CS:[DI],1
+L_SXR5:
+		INC	DI
+		LOOP	L_SXR3
+L_SXR6:
+		INC	BX
+		CMP	BX,XR_ROWS
+		JB	L_SXR1
+
 		MOV	CS:D_COL,0
 		XOR	SI,SI
 		MOV	CX,80			;每行字符数
 L_SX1:
+		MOV	BL,CS:D_COL
+		XOR	BH,BH
+		CMP	BYTE PTR CS:[BX+D_SXCOL],0
+		JZ	L_SX6
+		MOV	CS:D_SXCH+1,0
 		PUSH	SI
 		PUSH	CX
 		MOV	CX,XR_ROWS			;最大行号
@@ -806,6 +899,13 @@ L_SX4:
 L_SX5:
 		POP	CX
 		POP	SI
+		CMP	CS:D_SXCH+1,0
+		JZ	L_SX6
+		MOV	CS:D_SXCH,1
+		MOV	BL,CS:D_COL
+		XOR	BH,BH
+		MOV	BYTE PTR CS:[BX+D_SXCOL+1],1	;末列之后的一字节不用
+L_SX6:
 		ADD	SI,2
 		INC	CS:D_COL
 		LOOP	L_SX1
@@ -883,6 +983,7 @@ L_ZXLEFT:
 		CMP	BYTE PTR [DI+2],0A0H
 		JA	L_ZX8
 L_ZX7:
+		MOV	CS:D_SXCH+1,1
 		MOV	[DI],AL 		;转换码写入
 		ADD	DI,80*2
 		DEC	DL
@@ -979,6 +1080,10 @@ S_XRZF:
 		MOV	DS,BP
 		JMP	S_XSZF
 L_XX2:
+		CMP	AL,0B7H 		;角和半块以外的字节不必问S_CORNER
+		JB	L_XXPAIR
+		CMP	AL,0DEH
+		JA	L_XXPAIR
 		CMP	CS:D_ZBFS,3
 		JNE	L_XXPAIR
 		PUSH	BX
@@ -1002,6 +1107,10 @@ L_XX3:
 		JAE	L_XX1
 		CMP	BYTE PTR DS:[SI],0FEH
 		JA	L_XX1
+		CMP	BYTE PTR DS:[SI],0B7H
+		JB	L_XXTRAIL
+		CMP	BYTE PTR DS:[SI],0DEH
+		JA	L_XXTRAIL
 		CMP	CS:D_ZBFS,3
 		JNE	L_XXTRAIL
 		PUSH	BX

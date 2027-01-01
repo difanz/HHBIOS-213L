@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 MUTANTS = [
-    ('right-edge-read', 'frame.c', b'column < 79', b'column < 80', 'screen_edges'),
+    ('right-edge-read', 'frame.inc', b'cmp dl,79', b'cmp dl,80', 'screen_edges'),
     ('wrong-single-vertical', 'ZJXP.INC', b'D_ZBF\t\tDB\t01000100B', b'D_ZBF\t\tDB\t10001000B', 'frame_stroke_properties'),
     ('skip-dirty-row', 'ZJXP.INC', b'CALL\tS_XRROW', b'NOP', 'partial_update'),
     ('allow-ff-dbcs', 'ZJXP.INC', b'CMP\tBYTE PTR DS:[SI],0FEH', b'CMP\tBYTE PTR DS:[SI],0FFH', 'invalid_dbcs'),

@@ -21,8 +21,8 @@ code and buffers (`DIRECT_TEXT`) up to `resident_end`, and the 8192-byte
 
 | Bytes with PSP | Direct-color code | Text buffer | Resident | `/25` |
 | --- | --- | --- | ---: | ---: |
-| Planar | dropped | over `DIRECT_TEXT` | 54720 | 46523 |
-| 15/16/32 bpp | kept | after it | 59968 | 51765 |
+| Planar | dropped | over `DIRECT_TEXT` | 55136 | 46944 |
+| 15/16/32 bpp | kept | after it | 60384 | 52192 |
 
 Without banked text, the default needs no buffer either and is the `/25` size.
 

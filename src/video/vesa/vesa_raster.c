@@ -13,13 +13,13 @@ static union {
 } scratch;
 /* Adjacent cells of one color. The start cell and its pixel origin are fixed
  * when the strip opens, so a later viewport change cannot move it. */
-static u16 strip_cells;
-static u16 strip_limit;
+u16 CALL strip_cells; /* S_XSZF extends a strip by a blank itself */
+u16 CALL strip_limit;
 /* Set before the left half of a Hanzi whose right half follows at once with
  * the same attribute: one pass over the rows can then draw both. */
 u8 CALL raster_pair;
 static u8 pair_drawn;
-static u16 strip_position;
+u16 CALL strip_position;
 u16 strip_attribute;
 u16 strip_stride;
 u16 strip_x;
