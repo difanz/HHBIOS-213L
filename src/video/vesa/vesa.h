@@ -127,6 +127,9 @@ extern u8 CALL traditional;
 extern u8 CALL direct;
 extern u16 CALL shadow[TEXT_COLS * MAX_TEXT_ROWS];
 extern u16 CALL frame_alias_offset;
+/* Classifier: rows to look at again, from index 1, and a mark for all rows. */
+extern u8 CALL row_marks[MAX_TEXT_ROWS + 2];
+extern u8 CALL all_marked;
 void CALL font_seed(void);
 u16 CALL font_open(void);
 u16 CALL font_choose(u16 width, u16 height, u16 rows, u16 apply);
@@ -141,6 +144,7 @@ extern u16 CALL font_body_height;
 extern u8 CALL font_extended;
 extern char CALL font_name[64];
 void CALL font_draw(u16 code, u16 attribute, u16 position, u16 wide);
+extern u8 CALL raster_pair;
 void CALL raster_packed_cell(const u8* source, u16 attribute, u16 position,
                              u16 source_pitch, u16 source_bit);
 void CALL font_draw_half(u16 code, u16 half, u16 attribute, u16 position);

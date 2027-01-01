@@ -1491,6 +1491,9 @@ XR_LASTROW TEXTEQU <cs:last_row>
 XR_CELLS TEXTEQU <cs:text_cells>
 include ZJXP.INC
 include HZPOS.INC
+public row_marks, all_marked
+row_marks equ D_ROWD
+all_marked equ D_XRALL
 ; With /25 the text snapshot takes the second half, so align the first.
 image_base equ start-100h
 db (0-($-image_base)) and 15 dup (0)

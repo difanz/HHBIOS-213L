@@ -178,6 +178,18 @@ void MoveCursor(u16 page, u16 position) {
   }
 }
 
+/* The classifier skips a row while it and its neighbors equal the shadow. That
+ * stays true inside a scrolled block, but not at its edges. */
+static void MarkScroll(u16 count) {
+  u16 row;
+  for (row = 0; row < sizeof(row_marks); ++row) {
+    /* A row due for the next refresh has moved. */
+    all_marked |= row_marks[row];
+  }
+  row_marks[scroll_first + 1] = row_marks[scroll_last + 1] = 2;
+  row_marks[scroll_down ? scroll_first + count : scroll_last + 2 - count] = 2;
+}
+
 /* Move pixels and shadow together. Every shadow cell still describes the
  * pixels at its position, so vacated rows need no special mark: the ordinary
  * comparison with B800 repaints them. */
@@ -197,6 +209,7 @@ static void ApplyScroll(void) {
       !raster_scroll(scroll_first, scroll_last, count, scroll_down)) {
     return;
   }
+  MarkScroll(count);
   if (mouse == 0xffff) {
     return;
   }

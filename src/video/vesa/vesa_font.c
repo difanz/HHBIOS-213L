@@ -15,6 +15,7 @@
 enum {
   kHalfGlyph = 0x8000U,
   kCroppedGlyph = 0x4000U,
+  kGlyphBytes = 0x3fff,
 };
 
 u32 CALL font_entry;
@@ -231,7 +232,8 @@ static u16 CompactGlyph(u8* pixels, u16* format) {
   return at;
 }
 
-static void CacheGlyph(u16 index, u16 slot, u16 size) {
+/* ROOM is the size of the record that INDEX still owns, or 0. */
+static void CacheGlyph(u16 index, u16 slot, u16 size, u16 room) {
   u8* pixels = large_glyph;
   u16 length = size;
   u16 compact = 0;
@@ -244,21 +246,24 @@ static void CacheGlyph(u16 index, u16 slot, u16 size) {
       compact = 0;
     }
   }
-  if (next_byte + length > sizeof(cache) - FONT_MAP_CACHE * 2) {
-    next_byte = 0;
-  }
-  /* Reusing arena bytes retires the entries that start there. An entry that
-   * starts before them ends before them too: the allocation in front of this
-   * one retired every older entry that it reached. */
-  for (i = 0; i < FONT_CACHE; ++i) {
-    if ((u16)(cache_offsets[i] - next_byte) < length) {
-      valid[i] = 0;
+  /* Records of one size replace each other in place, so only the entry chosen
+   * by the second-chance search is lost. */
+  if (length != room) {
+    if (next_byte + length > sizeof(cache) - FONT_MAP_CACHE * 2) {
+      next_byte = 0;
     }
+    /* Reusing arena bytes retires the entries that overlap them. */
+    for (i = 0; i < FONT_CACHE; ++i) {
+      if (cache_offsets[i] < next_byte + length &&
+          cache_offsets[i] + (cache_lengths[i] & kGlyphBytes) > next_byte) {
+        valid[i] = 0;
+      }
+    }
+    cache_offsets[index] = next_byte;
+    next_byte += length;
   }
-  cache_offsets[index] = next_byte;
   cache_lengths[index] = length | compact;
-  CopyBytes(cache + FONT_MAP_CACHE * 2 + next_byte, pixels, length);
-  next_byte += length;
+  CopyBytes(cache + FONT_MAP_CACHE * 2 + cache_offsets[index], pixels, length);
   keys[index] = slot;
   valid[index] = 3;
 }
@@ -281,6 +286,7 @@ static u8* LoadGlyph(u16 code) {
   u16 i;
   u16 record_index;
   u16 bucket;
+  u16 room;
   u8* glyph_data = large_glyph;
   if (code < 256) {
     slot = (font_custom[code] & 1) ? code | 0x8000 : code;
@@ -313,6 +319,7 @@ static u8* LoadGlyph(u16 code) {
     if (++next_slot == FONT_CACHE) {
       next_slot = 0;
     }
+    room = valid[i] ? cache_lengths[i] & kGlyphBytes : 0;
     valid[i] = 0;
     if (slot & 0x8000) {
       if (!TransferFontBytes(text_storage + 32768UL + (u32)code * 16,
@@ -344,7 +351,7 @@ static u8* LoadGlyph(u16 code) {
         return 0;
       }
     }
-    CacheGlyph(i, slot, (slot & 0x8000) ? 16 : record_bytes);
+    CacheGlyph(i, slot, (slot & 0x8000) ? 16 : record_bytes, room);
   }
   valid[i] |= 2;
   lookup[bucket] = (u8)i;
@@ -421,11 +428,14 @@ void CALL font_draw(u16 code, u16 attribute, u16 position, u16 wide) {
   const u8* pixels;
   if (wide == 1) {
     pixels = GlyphRows(code, &stride);
-    raster_packed_cell(pixels, code < 256 ? attribute : attribute >> 8,
-                       position, stride, 0);
-    if (halves == 2) {
-      raster_packed_cell(pixels, attribute, position + 1, stride, font_width);
+    if (code < 256) {
+      raster_packed_cell(pixels, attribute, position, stride, 0);
+      return;
     }
+    raster_pair = attribute >> 8 == (attribute & 255);
+    raster_packed_cell(pixels, attribute >> 8, position, stride, 0);
+    raster_pair = 0;
+    raster_packed_cell(pixels, attribute, position + 1, stride, font_width);
     return;
   }
   for (half = 0; half < halves; ++half, position += 2) {

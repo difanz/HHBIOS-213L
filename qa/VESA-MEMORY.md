@@ -16,8 +16,8 @@ code and buffers (`DIRECT_TEXT`) up to `resident_end`, and the 8192-byte
 
 | Bytes with PSP | Direct-color code | Text buffer | Resident | `/25` |
 | --- | --- | --- | ---: | ---: |
-| Planar | dropped | over `DIRECT_TEXT` | 54240 | 46039 |
-| 15/16/32 bpp | kept | after it | 59488 | 51285 |
+| Planar | dropped | over `DIRECT_TEXT` | 54688 | 46491 |
+| 15/16/32 bpp | kept | after it | 59936 | 51733 |
 
 Without banked text, the default needs no buffer either and is the `/25` size.
 
@@ -71,7 +71,9 @@ that reason.
 `cache` is 2096 bytes: a 128-byte page of the record index and 1968 bytes of
 packed glyphs in 28 slots. A hit is a near pointer and issues no manager
 call; the warmed-alphabet tests require that. A miss copies one record into
-`large_glyph` and compacts it into the arena. `raster_packed_cell` copies the
+`large_glyph` and compacts it into the arena. A record replaces a victim of the
+same size in place, which costs no scan and retires nothing else; other sizes
+take the next arena bytes and retire what they overlap. `raster_packed_cell` copies the
 glyph into the strip before any window switch, so no glyph pointer has to
 survive `set_win`.
 

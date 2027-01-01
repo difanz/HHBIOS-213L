@@ -54,7 +54,9 @@ the capture, the picture after it went home, and a full repaint.
 Every cell, on every backend, goes through `raster_packed_cell`. It ORs the
 glyph's packed rows into a 1-bpp strip in conventional memory. The strip is
 flushed when the next cell is not adjacent, its colors differ, the strip is
-full, or anything else draws. A blank cell joins a strip of any ink color.
+full, or anything else draws. A blank cell joins a strip of any ink color. A
+Hanzi of one color and up to 12 pixels per half is ORed in one pass
+(`raster_pair`).
 
 - Planar (`raster_store`): planes whose ink and paper bits agree take the
   set/reset color. The others take the strip or its complement, so a color
@@ -104,7 +106,7 @@ painting:
 | `AX=1500h`, nothing changed | 4394 | 647 | 9692 | 1052 |
 | Move caret | 112 | 12 | 113 | 12 |
 | Full ASCII page + `AX=1500h` | 104357 | 41193 | 230685 | 69571 |
-| Full Chinese page + `AX=1500h` | 164775 | 80275 | 288356 | 109850 |
+| Full Chinese page + `AX=1500h` | 164775 | 65910 | 288356 | 94870 |
 
 For teletype, scrolling, DOS output and the caret, the table shows the time the
 caller waits. Their pixels are painted later, at most once per tick. DOSBox-X models neither ISA nor PCI video wait states;
@@ -124,10 +126,10 @@ and after display-start scrolling. V86 is JEMMEX 5.86 loaded in DOSBox-X:
 
 | | Before | After |
 | --- | ---: | ---: |
-| File | 65015 | 64037 |
-| Resident, planar | 60688 | 54240 |
-| Resident, direct color | 60688 | 59488 |
-| Free below the COM limit | 9 | 987 |
+| File | 65015 | 64485 |
+| Resident, planar | 60688 | 54688 |
+| Resident, direct color | 60688 | 59936 |
+| Free below the COM limit | 9 | 539 |
 
 `/25` saves another 8192 bytes. [What each mode keeps](VESA-MEMORY.md#what-each-mode-keeps)
 explains the difference.

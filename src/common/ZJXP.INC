@@ -13,16 +13,22 @@ D_LASTHZ		DB	0
 D_COL		DB	0
 D_ROW		DB	0
 D_PAIR		DB	0
-		IFNDEF XR_CUSTOM
 XR_TRACK	EQU	1
 ; What one refresh can leave for the next. S_XR used to classify every cell
 ; and repaint the rest of a row after any change; both answers depend only on
 ; nearby rows and on the cell itself, so unchanged ones are kept.
-D_XRALL		DB	1		;=1 屏幕内容或象点可能被INT10改动
+D_XRALL		DB	1		;=1 所有行都需处理
 D_XRFAR		DB	0		;=1 有制表符依赖三行以外的内容
-D_SAME		DB	0		;位0=本字未变,位1=右边字未变
-D_ROWD		DB	27 DUP(0)	;行标志(首尾各多一行):
+	IFNDEF XR_CUSTOM
+XR_MAP		EQU	1		;VESA.COM 不记每字状态
+XR_MARKS	EQU	25+2
+	ELSE
+XR_MARKS	EQU	50+2
+	ENDIF
+D_ROWD		DB	XR_MARKS DUP(0)	;行标志(首尾各多一行):
 					;位0=本次需处理,位1=下次需处理
+	IFDEF XR_MAP
+D_SAME		DB	0		;位0=本字未变,位1=右边字未变
 D_XRMAP		DB	501 DUP(0)	;每字2位: 0=单字节,1=汉字前,2=汉字后
 					;        3=不明
 	ELSE
@@ -211,16 +217,18 @@ S_XRNEW 	PROC	NEAR
 L_XRN1:
 		SHR	CS:D_ROWD[BX],1 	;"下次"变为"本次"
 		INC	BX
-		CMP	BL,27
+		CMP	BL,XR_MARKS
 		JB	L_XRN1
 		XOR	AL,AL
 		XCHG	AL,CS:D_XRALL
 		OR	AL,AL
 		JZ	L_XRN2
+	IFDEF XR_MAP
 		MOV	DI,OFFSET D_XRMAP
 		MOV	CX,250
 		MOV	AX,-1
 		REP	STOSW
+	ENDIF
 		JMP	SHORT L_XRN3
 L_XRN2:
 		CMP	CS:D_XRFAR,0
@@ -254,10 +262,12 @@ L_XRR1:
 		ADD	DI,CX
 L_XRR2:
 		INC	BX
-		CMP	BL,25
+		CMP	BX,XR_ROWS
 		JBE	L_XRR1
 		RET
 S_XRMARK	ENDP
+
+	IFDEF XR_MAP
 
 ;子程序:记下位置DX将显示单字节(S_XRONE)或汉字(S_XRPAIR)
 ; ZF=1: the same words were last painted there in the same way.
@@ -341,11 +351,12 @@ L_XRT3:
 		RET
 S_XRTOUCH	ENDP
 	ENDIF
+	ENDIF
 
 ; Redraw a changed row so a byte edit can repair the rest of a DBCS run.
 ; DS:SI is the changed word, DX its position; ES is the shadow segment.
 S_XRROW		PROC	NEAR
-	IFNDEF XR_TRACK
+	IFNDEF XR_MAP
         MOV CS:D_FIRSTCOL,DL
 	ENDIF
 		XOR	AH,AH
@@ -369,7 +380,7 @@ L_XRROW:
         ADD DI,2
         JMP SHORT L_XRNEXT
 L_XRPAINT:
-	IFDEF XR_TRACK
+	IFDEF XR_MAP
 		PUSH	CX
 		XOR	BL,BL
 		CMP	AX,ES:[DI]
@@ -648,41 +659,48 @@ S_LXZF		ENDP
 
 ;子程序:取制表符BL属性->DH
 S_QSX		PROC	NEAR
-		PUSH	BX
-		XOR	BH,BH
-		CMP	BL,20H
-		JB	L_QSX1
-		CMP	BL,7FH
-		JB	L_QSX0			;ASCII字符
+		; In Chinese text most neighbors are high bytes: decide them first.
 		CMP	BL,0A0H
-		JBE	L_QSX1			;汉字内码
-L_QSX00:
+		JBE	L_QSX1
 		CMP	BL,0B3H 		;判制表符?
-		JB	L_QSX0
+		JB	L_QSX5			;CF=1
 		CMP	BL,0DAH
-		JBE	L_QSX3
-L_QSX0:
-		STC
+		JA	L_QSX4
+		PUSH	BX
+L_QSX3:
+		XOR	BH,BH			;CF=0
+		MOV	DH,CS:D_ZBF[BX-0B3H]
 		POP	BX
 		RET
 L_QSX1:
+		CMP	BL,20H
+		JB	L_QSX11
+		CMP	BL,7FH
+		JB	L_QSX5			;ASCII字符
+L_QSX11:
+		PUSH	BX			;汉字内码
 		MOV	DH,BL
-		MOV	BX,0
+		XOR	BX,BX
 L_QSX2:
 		CMP	DH,CS:D_ZBFB[BX]
-		JZ	L_QSX4
+		JZ	L_QSX21
 		INC	BX
 		CMP	BL,48
 		JB	L_QSX2
-		JMP	SHORT L_QSX0
-L_QSX4:
-		ADD	BL,0B0H
-		JMP	SHORT L_QSX00
-L_QSX3:
-		MOV	DH,CS:D_ZBF[BX-0B3H]
-		CLC
 		POP	BX
+L_QSX4:
+		STC
+L_QSX5:
 		RET
+L_QSX21:
+		ADD	BL,0B0H
+		CMP	BL,0B3H
+		JB	L_QSX22
+		CMP	BL,0DAH
+		JBE	L_QSX3
+L_QSX22:
+		POP	BX
+		JMP	SHORT L_QSX4
 S_QSX		ENDP
 
 ;西文制表符属性字节
@@ -927,7 +945,7 @@ L_XX1:
 		JBE	L_XX1A
 		CALL	S_ALVB			;AL制表符转成ASCII制表符
 L_XX1A:
-	IFDEF XR_TRACK
+	IFDEF XR_MAP
 		CALL	S_XRONE
 		JNZ	L_XX1B
 		RET				; Already on the screen.
@@ -993,7 +1011,7 @@ L_XXTRAIL:
 		MOV	BL,BH			;	 属性
 		MOV	AH,CL			;当前字符
 		MOV	BH,CH			;	 属性
-	IFDEF XR_TRACK
+	IFDEF XR_MAP
 		CALL	S_XRPAIR
 		JNZ	L_XXDRAW
 		RET				; Already on the screen.

@@ -2,7 +2,6 @@
  * physical surface, viewport and integer pixel enlargement. No heap or CRT. */
 #include "vesa_raster.h"
 
-
 static void WritePortWord(u16 port_address, u16 value);
 #pragma aux WritePortWord = "out dx,ax" parm[dx][ax];
 /* Drawing and scrolling run serially under the resident renderer lock. */
@@ -16,6 +15,10 @@ static union {
  * when the strip opens, so a later viewport change cannot move it. */
 static u16 strip_cells;
 static u16 strip_limit;
+/* Set before the left half of a Hanzi whose right half follows at once with
+ * the same attribute: one pass over the rows can then draw both. */
+u8 CALL raster_pair;
+static u8 pair_drawn;
 static u16 strip_position;
 u16 strip_attribute;
 u16 strip_stride;
@@ -278,7 +281,13 @@ void CALL raster_packed_cell(const u8* source, u16 attribute, u16 position,
   if (source) {
     strip_ink = 1;
     bit = strip_cells * cell + (linear_color ? 0 : strip_x & 7);
-    if (pixel_scale == 1) {
+    if (pair_drawn) {
+      pair_drawn = 0;
+    } else if (pixel_scale == 1) {
+      if (raster_pair && cell <= 12 && strip_cells + 2 <= strip_limit) {
+        cell *= 2; /* with 7 bits of offset still one dword a row */
+        pair_drawn = 1;
+      }
       raster_compose(source + source_bit / 8, source_pitch, source_bit & 7,
                      scratch.strip + bit / 8, strip_stride, bit & 7, cell,
                      raster_height);
