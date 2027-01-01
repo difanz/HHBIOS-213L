@@ -505,6 +505,48 @@ L_XSPAIR:
 		MOV	BH,CS:D_0051
 	 ;子程序:显示汉字
 S_XSHZ:
+		CMP	BL,BH			;左右同色时直接按字写
+		JNZ	L_HZSLOW
+		OR	BP,BP
+		JNZ	L_HZSLOW
+		CMP	CS:D_K,1
+		JNZ	L_HZSLOW
+		PUSH	DX
+		MOV	DX,AX
+		MOV	AH,CS:D_0069		;简-繁
+		INT	7FH			;读字库: 每行左字节,右字节
+		MOV	DS,DX
+		POP	DX
+		CALL	S_SPDZ			;计算光标DX在实屏区地址→DI
+		PUSH	DX
+		XOR	SI,SI
+		XOR	DX,DX
+		TEST	BL,70H			;反白?
+		JZ	L_HZW1
+		NOT	DX
+L_HZW1:
+		MOV	CX,4
+L_HZW2:
+		LODSW				;两行迭为一行
+		OR	AX,[SI]
+		INC	SI
+		INC	SI
+		XOR	AX,DX
+		MOV	ES:[DI],AX
+		LODSW				;两行迭为一行
+		OR	AX,[SI]
+		INC	SI
+		INC	SI
+		XOR	AX,DX
+		MOV	ES:[DI+2000H],AX
+		ADD	DI,80
+		LOOP	L_HZW2
+		POP	DX
+		PUSH	CS
+		POP	DS
+		MOV	CS:D_0050,0		;清前字节
+		RET
+L_HZSLOW:
 		PUSH	DX
 		CALL	S_ZMZH
 		POP	DX
@@ -548,14 +590,16 @@ L_ZF1:
 		POP	DX
 		POP	SI
 		INC	DL
+		INC	DI
 		CMP	DL,80
-		JB	L_ZF2
+		JB	L_ZF3
 		XOR	DL,DL
 		CMP	DH,18H
 		JZ	L_ZF2
 		INC	DH
 L_ZF2:
 		CALL	S_SPDZ
+L_ZF3:
 		LOOP	L_ZF1
 L_ZF5:
 		RET
@@ -568,6 +612,25 @@ S_ZMXS		PROC	NEAR
 		PUSH	CX
 		PUSH	DX
 		MOV	CX,4
+		CMP	CS:D_K,2
+		JZ	L_ZM1
+		OR	BP,BP
+		JNZ	L_ZM1
+		XOR	DX,DX			;普通字符: 各行处理相同
+		TEST	BL,70H
+		JZ	L_ZM0
+		NOT	DX
+L_ZM0:
+		LODSW
+		XOR	AX,DX
+		MOV	ES:[DI],AL
+		MOV	ES:[DI+2000H],AH
+		ADD	DI,80
+		LOOP	L_ZM0
+		POP	DX
+		POP	CX
+		POP	DI
+		RET
 L_ZM1:
 		LODSB
 		TEST	BL,70H			;反白?

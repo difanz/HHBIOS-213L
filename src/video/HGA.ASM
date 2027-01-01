@@ -762,6 +762,48 @@ L_XSPAIR:
 		MOV	BH,CS:D_0051		;存后字节属性
 	;子程序:显示汉字 前字节AH,属性BH,位置DX,后字节AL,属性BL
 S_XSHZ:
+		CMP	BL,BH			;左右同色时直接按字写
+		JNZ	L_HZSLOW
+		OR	BP,BP
+		JNZ	L_HZSLOW
+		CMP	CS:D_K,1
+		JNZ	L_HZSLOW
+		PUSH	DX
+		MOV	DX,AX
+		MOV	AH,CS:D_0069		;简-繁
+		INT	7FH			;读字库: 每行左字节,右字节
+		MOV	DS,DX
+		POP	DX
+		CALL	S_SPDZ			;计算光标DX在实屏区地址→DI
+		PUSH	DX
+		XOR	SI,SI
+		XOR	DX,DX
+		TEST	BL,70H			;反白?
+		JZ	L_HZW1
+		NOT	DX
+L_HZW1:
+		MOV	CX,4
+L_HZW2:
+		LODSW
+		XOR	AX,DX
+		MOV	ES:[DI],AX
+		LODSW
+		XOR	AX,DX
+		MOV	ES:[DI+2000H],AX
+		LODSW
+		XOR	AX,DX
+		MOV	ES:[DI+4000H],AX
+		LODSW
+		XOR	AX,DX
+		MOV	ES:[DI+6000H],AX
+		ADD	DI,80
+		LOOP	L_HZW2
+		POP	DX
+		PUSH	CS
+		POP	DS
+		MOV	CS:D_0050,0		;清前字节
+		RET
+L_HZSLOW:
 		PUSH	DX
 		CALL	S_ZMZH			;读字库并转换→DS:SI=60H
 		POP	DX			;左半区位置
@@ -794,17 +836,18 @@ L_ZF2:
 		CALL	S_ZMXS			;显示字符
 		POP	SI
 		INC	DL
+		INC	DI
 		CMP	DL,80
-		JNZ	L_ZF3
+		JNZ	L_ZF3A
 		XOR	DL,DL
 		CMP	DH,18H
 		JZ	L_ZF3
 		INC	DH
 L_ZF3:
-		DEC	CX
-		JZ	L_ZFEND
 		CALL	S_SPDZ
-		JMP	L_ZF2
+L_ZF3A:
+		DEC	CX
+		JNZ	L_ZF2
 L_ZFEND:
 L_ZF4:
 		RET
@@ -821,23 +864,19 @@ S_ZMXS		PROC	NEAR
 		JZ	L_ZM1
 		OR	BP,BP
 		JNZ	L_ZM1
-		XOR	AH,AH			;普通字符: 各行处理相同
+		XOR	DX,DX			;普通字符: 各行处理相同
 		TEST	BL,70H
 		JZ	L_ZM0
-		NOT	AH
+		NOT	DX
 L_ZM0:
-		LODSB
-		XOR	AL,AH
+		LODSW
+		XOR	AX,DX
 		MOV	ES:[DI],AL
-		LODSB
-		XOR	AL,AH
-		MOV	ES:[DI+2000H],AL
-		LODSB
-		XOR	AL,AH
+		MOV	ES:[DI+2000H],AH
+		LODSW
+		XOR	AX,DX
 		MOV	ES:[DI+4000H],AL
-		LODSB
-		XOR	AL,AH
-		MOV	ES:[DI+6000H],AL
+		MOV	ES:[DI+6000H],AH
 		ADD	DI,80
 		LOOP	L_ZM0
 		POP	DX

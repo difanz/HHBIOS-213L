@@ -635,6 +635,8 @@ L_XSPAIR:
 S_XSHZ:
 		MOV	CS:D_0054,AL
 		MOV	CS:D_0050,AH
+		CALL	S_ZMPAIR
+		JZ	L_XSHZ1
 		PUSH	DX
 		CALL	S_ZMZH
 		POP	DX			;左半区位置
@@ -646,6 +648,7 @@ S_XSHZ:
 		POP	BX			;后字节属性
 		MOV	SI,70H			;字模区首地址
 		CALL	S_ZMXS			;字模送显示缓冲区
+L_XSHZ1:
 		MOV	CS:D_0050,0		;清前字节
 		RET
 
@@ -663,23 +666,7 @@ L_XSZF:
 L_ZF1:
 		CALL	S_ZFZH			;读字符库
 		CALL	S_SPDZ			;计算光标DX在实屏区地址→DI
-L_ZF3:
-		PUSH	SI
-		CALL	S_ZMXS			;字模送显示缓冲区
-		POP	SI
-		INC	DL
-		CMP	DL,80
-		JB	L_ZF4
-		XOR	DL,DL
-		CMP	DH,18H
-		JZ	L_ZF4
-		INC	DH
-L_ZF4:
-		DEC	CX
-		JZ	L_ZFEND
-		CALL	S_SPDZ
-		JMP	L_ZF3
-L_ZFEND:
+		CALL	S_ZMCHARS
 L_ZF5:
 		RET
 S_XS		ENDP

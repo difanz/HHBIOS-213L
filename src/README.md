@@ -107,6 +107,21 @@ Moving the CRTC start address would avoid the copy. It is not used:
 It would save about 32 KB of 37 KB of bus traffic for one line in a refresh, 20 KB
 of 42 KB for ten, and nothing for a full page.
 
+## Painting cells
+
+On EGA and VGA each port write is a bus access, and a cell used to take 12.
+`GLYPHPLN.INC` sets the colors up once for:
+
+- a run of one repeated character, up to the end of the row (`S_ZMCHARS`);
+- both halves of a Hanzi in one color, written as words from the font buffer
+  (`S_ZMPAIR`);
+- successive cells of one color in a refresh. `S_XR` sets `D_ZMKEEP`, and
+  `S_ZMEND` turns set/reset off at the end. Code that `S_XR` calls between the
+  two must not write to display memory itself.
+
+HGA and CGA have no color registers. They also write a Hanzi in one color as
+words, and test for inverse and XOR once per glyph instead of once per row.
+
 Policy belongs in C, as in `frame.c`. The row loops that write glyphs stay in
 assembly: `wcc -0` needs two far pointers there and reloads ES twice per scan
 line, 10 instructions against 5.
