@@ -200,6 +200,14 @@ def test_vesa_umb_allocator_restores_dos_state(vesa_driver,failure,initial):
     if failure is None: assert uc.mem_read(0xd0001,2)==b'\1\xd0'
 
 
+def place_text_buffer(machine):
+    """Installation points TRANSFER at the text buffer once its C part, which
+    lies there, is done."""
+    at, = struct.unpack('<H', machine.uc.mem_read(0x10000+machine.symbols['transfer'], 2))
+    if at == machine.symbols['install_buffer']:
+        machine.write('transfer', struct.pack('<H', machine.symbols['text_transfer']))
+
+
 class Driver:
     """Linked production code; only the external BIOS is substituted."""
     def __init__(self, image, bios, keyboard=None, software_interrupt=None):
@@ -226,6 +234,8 @@ class Driver:
     def read(self,name,n=1): return bytes(self.uc.mem_read(0x10000+self.symbols[name],n))
 
     def run(self,entry='int10_handler',limit=300000,**registers):
+        if entry not in ('initialize','font_open'):
+            place_text_buffer(self)
         near=entry not in ('int10_handler','int33_handler','int8_handler')
         # Small-model near calls require SS=DS. As in install, initialize and
         # font_open borrow the text shadow; every later call may reuse the discarded

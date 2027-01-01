@@ -16,7 +16,6 @@ S_CORNER proc near
     jae corner_half
     cmp al,0dah
     ja corner_no
-    IFDEF XR_TRACK
     cmp dl,78                   ; stay on the page and on this row
     jae corner_near
     cmp byte ptr es:[bx+2],'['
@@ -26,7 +25,6 @@ S_CORNER proc near
 corner_tree:
     mov cs:D_XRFAR,1            ; a branch may look along its whole column
 corner_near:
-    ENDIF
     cmp al,0c4h
     je corner_ask
     cmp al,0cdh
@@ -63,9 +61,7 @@ corner_half:
     jne corner_no
     cmp al,es:[bx+160]
     jne corner_no
-    IFDEF XR_TRACK
     mov cs:D_XRFAR,1            ; its cap can be any number of rows away
-    ENDIF
 corner_ask:
     pop ax
     save_c_regs

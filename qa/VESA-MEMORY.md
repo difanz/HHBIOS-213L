@@ -5,7 +5,12 @@ window and the linear map is in
 [Direct-color dispatch](VBE-RULES.md#direct-color-dispatch).
 
 The file stays a COM: the hot path is one near segment, and `S_UMB` copies a
-raw prefix with no fixups. `INIT_TEXT` lies past every resident stop.
+raw prefix with no fixups. `INIT_TEXT`, the
+C part of installation, shares its memory with `text_transfer`: it is done
+before the first paint writes there. `INSTALL_TEXT`, the assembly part, runs
+after that paint and lies past `image_end`; its stack is above the image.
+`tools/build-vesa.sh` fails if the parts overlap or the stack has less than
+1536 bytes.
 
 ## What each mode keeps
 
@@ -16,8 +21,8 @@ code and buffers (`DIRECT_TEXT`) up to `resident_end`, and the 8192-byte
 
 | Bytes with PSP | Direct-color code | Text buffer | Resident | `/25` |
 | --- | --- | --- | ---: | ---: |
-| Planar | dropped | over `DIRECT_TEXT` | 54688 | 46491 |
-| 15/16/32 bpp | kept | after it | 59936 | 51733 |
+| Planar | dropped | over `DIRECT_TEXT` | 54720 | 46523 |
+| 15/16/32 bpp | kept | after it | 59968 | 51765 |
 
 Without banked text, the default needs no buffer either and is the `/25` size.
 

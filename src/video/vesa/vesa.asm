@@ -64,7 +64,7 @@ video_depth db 0
 text_copy_pending db 0
 font_checking db 0
 ; Text snapshot and bounce buffer, paragraph aligned. Install moves it.
-transfer dw offset text_transfer
+transfer dw offset install_buffer
 public aperture_alias, probe_blocks
 aperture_alias db 0ffh
 probe_blocks dw 0                ; clear this much and try one bank only
@@ -1624,9 +1624,9 @@ probe_exhausted:
     stc
     ret
 probe_text_bank endp
-; Installation only, ordered after the resident boundary by the linker.
 _TEXT ends
-INIT_TEXT segment word public 'INIT'
+; Installation only, after everything that the first paint can write.
+INSTALL_TEXT segment word public 'INSTALL'
 .8086
 assume cs:DGROUP
 install:
@@ -1637,6 +1637,7 @@ install:
     pop es
     ; Font loading nests about 2 KB, and the COM image leaves no room above
     ; itself. The text shadow is idle until the first paint.
+    mov install_sp,sp
     mov sp,offset stack_bottom
     mov di,offset bss_begin
     mov cx,offset core_end
@@ -1860,9 +1861,9 @@ save_vector:
     call emm_ready
     jc no_emm
     call initialize
-    ; initialize() returned, so its INIT code is disposable stack. Painting
-    ; and the later DOS calls must not stay on the text shadow.
-    mov sp,offset install_stack_top
+    ; Painting and the later DOS calls must not stay on the text shadow. The
+    ; build script checks that there is room above the image.
+    mov sp,install_sp
     cmp ax,4
     je no_font20
     or ax,ax
@@ -2098,6 +2099,7 @@ restore_link:
 umb_done:
     ret
 S_UMB endp
+install_sp dw 0
 old_strategy dw 0
 old_link dw 0
 umb_segment dw 0
@@ -2120,12 +2122,12 @@ hook_vectors dw offset int10_handler, 2510h
              dw offset int33_handler, 2533h
              dw offset int2f_handler, 252fh
 msg_usage db 'VESA [/N] [/25] [/AF]',13,10,'$'
-INIT_TEXT ends
-; Last byte of the image. Install uses it as stack after initialize returns.
-ZZINIT segment byte public 'ZZINIT'
-public install_stack_top
-install_stack_top label byte
-ZZINIT ends
+INSTALL_TEXT ends
+; End of the image. Install has its stack above it after initialize returns.
+INSTALL_LAST segment byte public 'INSTALLEND'
+public install_end
+install_end label byte
+INSTALL_LAST ends
 
 ; This class is ordered after compiler-generated BSS by the linker.
 _BSS segment word public 'BSS'
@@ -2141,10 +2143,17 @@ DIRECT_TEXT ends
 DIRECT_END segment byte public 'DIRECTEND'
 resident_end db 0
 DIRECT_END ends
-_SCRATCH segment para public 'TAIL'
+; The text buffer is idle until the first paint. The C part of installation
+; lies in it: it is done by then. Install_buffer fills the rest and serves
+; initialize(). The build script checks that both parts cover 8192 bytes.
+INIT_TEXT segment para public 'INIT'
 public text_transfer
-text_transfer db 8192 dup (0)
-image_end label byte
+text_transfer label byte
+image_end equ text_transfer+8192
+INIT_TEXT ends
+_SCRATCH segment para public 'TAIL'
+public install_buffer
+install_buffer db OVERLAY_REST dup (0)
 _SCRATCH ends
-DGROUP group _BSS, _END, DIRECT_TEXT, DIRECT_END, _SCRATCH, INIT_TEXT, ZZINIT
+DGROUP group _BSS, _END, DIRECT_TEXT, DIRECT_END, INIT_TEXT, _SCRATCH, INSTALL_TEXT, INSTALL_LAST
 end start

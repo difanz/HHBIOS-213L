@@ -61,10 +61,9 @@ static u8 cache[2096];
 static u8 large_glyph[MAX_FONT_HEIGHT * 6];
 /* Cropped western records, expanded to one cell. */
 static u8 expanded_glyph[MAX_FONT_HEIGHT * 3];
-extern u8 CALL text_transfer[8192];
 void CALL font_service(u16 kind, struct BiosRegisters* bios_registers);
 u16 CALL font_snapshot(u16 first);
-extern u8* CALL transfer; /* text_transfer until install has placed it */
+extern u8* CALL transfer; /* install_buffer until install has placed it */
 /* Glyphs that font_sync compares at a time: 64 when TRANSFER is small. */
 u16 CALL font_pass = 256;
 
@@ -715,10 +714,9 @@ static int ReadFontInfo(const char* name, struct FontCandidate* candidate) {
   regs.ax = 0x3f00;
   regs.bx = file;
   regs.cx = 32;
-  regs.dx = (u16)text_transfer;
+  regs.dx = (u16)transfer;
   font_service(0, &regs);
-  if (!(regs.flags & 1) && regs.ax == 32 &&
-      DecodeFontFile(text_transfer, &info)) {
+  if (!(regs.flags & 1) && regs.ax == 32 && DecodeFontFile(transfer, &info)) {
     regs.ax = 0x4202;
     regs.bx = file;
     regs.cx = regs.dx = 0;
@@ -892,10 +890,10 @@ static int LoadFontFile(const struct FontCandidate* candidate,
   bios_registers.ax = 0x3f00;
   bios_registers.bx = file;
   bios_registers.cx = 32;
-  bios_registers.dx = (u16)text_transfer;
+  bios_registers.dx = (u16)transfer;
   font_service(0, &bios_registers);
   if ((bios_registers.flags & 1) || bios_registers.ax != 32 ||
-      !DecodeFontFile(text_transfer, &info) ||
+      !DecodeFontFile(transfer, &info) ||
       info.format != candidate->info.format ||
       info.width != candidate->info.width ||
       info.height != candidate->info.height || info.payload_bytes != length) {
@@ -906,17 +904,17 @@ static int LoadFontFile(const struct FontCandidate* candidate,
     bios_registers.ax = 0x3f00;
     bios_registers.bx = file;
     bios_registers.cx = count;
-    bios_registers.dx = (u16)text_transfer;
+    bios_registers.dx = (u16)transfer;
     font_service(0, &bios_registers);
     if ((bios_registers.flags & 1) || bios_registers.ax != count ||
-        !TransferFontBytes(destination + offset, text_transfer, count, 1)) {
+        !TransferFontBytes(destination + offset, transfer, count, 1)) {
       goto done;
     }
   }
   bios_registers.ax = 0x3f00;
   bios_registers.bx = file;
   bios_registers.cx = 1;
-  bios_registers.dx = (u16)text_transfer;
+  bios_registers.dx = (u16)transfer;
   font_service(0, &bios_registers);
   ok = !(bios_registers.flags & 1) && !bios_registers.ax;
 done:

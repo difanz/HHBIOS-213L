@@ -54,7 +54,7 @@ INT10V copies the value before dividing the tempo.
 Every `D_ZJXP` ticks `INT8.INC` compares B800 with the shadow page and calls
 `S_XR` on a difference. `ZJXP.INC` then keeps three marks so that it only does
 the work a change needs. VESA.COM has its own timer path and painter and uses
-the first two (`XR_TRACK`); EGA, VGA and HGA also use the third (`XR_MAP`):
+the first two; EGA, VGA and HGA also use the third (`XR_MAP`):
 
 | Mark | Meaning | Reset by |
 | --- | --- | --- |
@@ -69,6 +69,10 @@ pixels. A new function that paints must be in its masks. A new rule in
 pass the test at the top of `S_CORNER`. `qa/spec/test_legacy_refresh.py`
 compares this with a machine that has all marks set before every tick, and
 `qa/spec/test_vesa_rows.py` does the same for VESA.COM.
+
+A single frame byte can only join a neighbor that is already an alias, which is
+at most `0A0H`. `S_QTZF` tests the four neighbors for that first, because most
+frame-range bytes in Chinese text are halves of Hanzi.
 
 A scroll in VESA.COM moves text and shadow together, so a comparison cannot
 find the rows at the edges of the block. `MarkScroll` marks them.

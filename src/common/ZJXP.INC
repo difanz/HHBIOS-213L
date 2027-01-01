@@ -13,7 +13,6 @@ D_LASTHZ		DB	0
 D_COL		DB	0
 D_ROW		DB	0
 D_PAIR		DB	0
-XR_TRACK	EQU	1
 ; What one refresh can leave for the next. S_XR used to classify every cell
 ; and repaint the rest of a row after any change; both answers depend only on
 ; nearby rows and on the cell itself, so unchanged ones are kept.
@@ -61,9 +60,7 @@ L_XRSCAN:
 		MOV	CS:D_LASTMODE,AL
 		MOV	AL,BYTE PTR CS:K_HZ1
 		MOV	CS:D_LASTHZ,AL
-	IFDEF XR_TRACK
 		CALL	S_XRNEW
-	ENDIF
 		CMP	CS:D_ZBFS,1		;=1不处理制表符
 		JBE	L_XR10
 
@@ -71,41 +68,48 @@ L_XRSCAN:
 		JZ	L_XR1
 		CALL	S_SXSM			;竖向扫描
 L_XR1:
-	IFDEF XR_TRACK
 		CALL	S_XRMARK		;找出需处理的行
-	ENDIF
-		MOV	CS:D_COL,0
 		MOV	CS:D_ROW,0
-		MOV	CX,XR_CELLS		;虚屏区长度
 		XOR	SI,SI
-	IFDEF XR_TRACK
-L_XRTOP:					;行首: 上下三行都没变则跳过
+L_XRTOP:				;行首: 上下三行都没变则跳过
 		MOV	BL,CS:D_ROW
 		XOR	BH,BH
 		MOV	AL,CS:D_ROWD[BX]
 		OR	AL,CS:D_ROWD[BX+1]
 		OR	AL,CS:D_ROWD[BX+2]
+		MOV	CX,80
 		TEST	AL,1
 		JNZ	L_XR2
 		ADD	SI,160
-		INC	CS:D_ROW
-		SUB	CX,80
-		JNZ	L_XRTOP
-		JMP	L_XR10
-	ENDIF
+		JMP	SHORT L_XRNXT
 L_XR2:
 		LODSW				;取字符
 		CMP	AL,0B0H 		;判西文制表符
 		JB	L_XR9
 		CMP	AL,0E0H
-		JAE	L_XR9
-        IFDEF XR_CUSTOM
-        CALL S_CUSTOM
-        JNZ L_XR9
-        ENDIF
-
+		JB	L_XRONE
+L_XR9:
+		LOOP	L_XR2			;处理下一个字符
+L_XRNXT:
+		INC	CS:D_ROW
+		MOV	AL,CS:D_ROW
+		CMP	AL,XR_LASTROW
+		JBE	L_XRTOP
+		JMP	L_XR10
+L_XRONE:
+	IFDEF XR_CUSTOM
+		CALL	S_CUSTOM
+		JNZ	L_XR9
+	ENDIF
 		PUSH	SI			;西文制表符处理
 		PUSH	CX
+		MOV	BL,80
+		SUB	BL,CL
+		MOV	CS:D_COL,BL
+		CMP	BL,79
+		JE	L_XR5
+		CMP	AL,[SI]
+		JNZ	L_XR5			;1个
 		XOR	CX,CX			;			1.19
 		MOV	DI,SI
 L_XR3:
@@ -162,21 +166,7 @@ L_XRPROP:
 L_XR8:
 		POP	CX
 		POP	SI
-L_XR9:
-		INC	CS:D_COL
-		CMP	CS:D_COL,80
-		JB	L_XRCOL
-		MOV	CS:D_COL,0
-		INC	CS:D_ROW
-	IFDEF XR_TRACK
-		DEC	CX
-		JNZ	L_XRTOP
-		JMP	SHORT L_XR10
-	ENDIF
-L_XRCOL:
-		DEC	CX
-		JZ	L_XR10
-		JMP	L_XR2			;处理下一个字符
+		JMP	L_XR9
 L_XR10:
 		MOV	CX,XR_CELLS		;虚屏区长度
 		PUSH	CS
@@ -210,7 +200,6 @@ L_XR12:
 		RET
 S_XR		ENDP
 
-	IFDEF XR_TRACK
 ;子程序:开始一次刷新 ES=CS
 S_XRNEW 	PROC	NEAR
 		XOR	BX,BX
@@ -351,7 +340,6 @@ L_XRT3:
 		RET
 S_XRTOUCH	ENDP
 	ENDIF
-	ENDIF
 
 ; Redraw a changed row so a byte edit can repair the rest of a DBCS run.
 ; DS:SI is the changed word, DX its position; ES is the shadow segment.
@@ -380,6 +368,15 @@ L_XRROW:
         ADD DI,2
         JMP SHORT L_XRNEXT
 L_XRPAINT:
+		; The lead drew both halves only after checking this trail byte.
+		CMP	CS:D_PAIR,0
+		JZ	L_XRPAINT1
+		CMP	AL,0A0H
+		JBE	L_XRPAINT1
+		MOV	CS:D_PAIR,0
+		STOSW
+		JMP	SHORT L_XRNEXT
+L_XRPAINT1:
 	IFDEF XR_MAP
 		PUSH	CX
 		XOR	BL,BL
@@ -474,6 +471,25 @@ L_QT13:
 L_QT14:
 		JMP	L_QT9
 L_QT3:
+		; Every rule below needs a neighbor that is already an alias.
+		; Inside Chinese text there is none. In the first and the last
+		; row some of these neighbors do not exist.
+		MOV	DH,CS:D_ROW
+		OR	DH,DH
+		JZ	L_QT31
+		CMP	DH,XR_LASTROW
+		JE	L_QT31
+		MOV	BL,0A0H
+		CMP	[SI-4],BL
+		JBE	L_QT31
+		CMP	[SI],BL
+		JBE	L_QT31
+		CMP	[SI-80*2-2],BL
+		JBE	L_QT31
+		CMP	[SI+80*2-2],BL
+		JBE	L_QT31
+		RET
+L_QT31:
 		MOV	BL,AL
 		XOR	BH,BH
 		MOV	DL,CS:D_ZBF[BX-0B3H]	;取属性
@@ -606,13 +622,11 @@ S_ZJZF:
 L_ZJ0:
 		CALL	S_ZBF			;取转换码
 		MOV	AL,BL
-	IFDEF XR_TRACK
 		PUSH	BX			;改动可在本行或上一行(L_QT4)
 		MOV	BL,CS:D_ROW
 		XOR	BH,BH
 		OR	WORD PTR CS:D_ROWD[BX],303H
 		POP	BX
-	ENDIF
 		MOV	ES,CS:D_B800		;B800区段
 		MOV	DI,SI
 		SUB	DI,2

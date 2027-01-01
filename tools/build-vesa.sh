@@ -19,7 +19,7 @@ common="$source_dir/common"
 cd "$work"
 
 flags=(-q -"$cpu_flag" -bt=dos -ms -s -os -zl -zlf)
-# Installation code: the resident image ends before INIT.
+# C installation code. It shares its memory with the text buffer.
 discarded=(-nt=INIT_TEXT -nc=INIT)
 objects=()
 compile() { # source.c [flag ...]
@@ -36,7 +36,8 @@ module() { # source.asm [flag ...]
 }
 
 # The entry point must come first in the image.
-module "$vesa/vesa.asm" -0 -DHH_CPU=3
+install_buffer=4608
+module "$vesa/vesa.asm" -0 -DHH_CPU=3 -DOVERLAY_REST=$install_buffer
 for name in mode console pan state status int10 font raster; do
     compile "$vesa/vesa_$name.c"
 done
@@ -55,7 +56,21 @@ module "$vesa/vesa_lfb.asm" -3
 
 wlink option quiet option nodefaultlibs format dos com \
     option map=vesa.map name vesa.com file "$(IFS=,; echo "${objects[*]}")" \
-    order clname CODE clname DATA clname BSS clname ZZEND clname DIRECT clname DIRECTEND clname TAIL \
-    clname INIT clname ZZINIT
+    order clname CODE clname DATA clname BSS clname ZZEND clname DIRECT clname DIRECTEND clname INIT clname TAIL \
+    clname INSTALL clname INSTALLEND
+address() { # symbol
+    local found
+    found=$(sed -n "s/^0000:\([0-9a-f]*\)[+* ]* _$1\$/\1/p" vesa.map)
+    echo $((16#$found))
+}
+if (($(address install_buffer) + install_buffer < $(address text_transfer) + 8192)); then
+    echo 'VESA: the text buffer overlaps the installer; raise install_buffer' >&2
+    exit 1
+fi
+# Measured depth: about 220 bytes.
+if (($(address install_end) + 1536 > 65534)); then
+    echo 'VESA: no room for the installation stack' >&2
+    exit 1
+fi
 cp vesa.com "$output"
 cp vesa.map "${output%.*}.map"

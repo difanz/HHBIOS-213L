@@ -106,7 +106,7 @@ painting:
 | `AX=1500h`, nothing changed | 4394 | 647 | 9692 | 1052 |
 | Move caret | 112 | 12 | 113 | 12 |
 | Full ASCII page + `AX=1500h` | 104357 | 41193 | 230685 | 69571 |
-| Full Chinese page + `AX=1500h` | 164775 | 65910 | 288356 | 94870 |
+| Full Chinese page + `AX=1500h` | 164775 | 61790 | 288356 | 89877 |
 
 For teletype, scrolling, DOS output and the caret, the table shows the time the
 caller waits. Their pixels are painted later, at most once per tick. DOSBox-X models neither ISA nor PCI video wait states;
@@ -117,19 +117,19 @@ and after display-start scrolling. V86 is JEMMEX 5.86 loaded in DOSBox-X:
 
 | Mode | Copy | Display start |
 | --- | ---: | ---: |
-| 114h, V86 | 94870 | 6818 |
-| 114h, real mode | 16207 | 6102 |
-| 102h, V86 | 4894 | 4136 |
-| 102h, real mode | 4894 | 4243 |
+| 114h, V86 | 94870 | 6591 |
+| 114h, real mode | 16207 | 5884 |
+| 102h, V86 | 4894 | 4002 |
+| 102h, real mode | 4894 | 4002 |
 
 ## Size
 
 | | Before | After |
 | --- | ---: | ---: |
-| File | 65015 | 64485 |
-| Resident, planar | 60688 | 54688 |
-| Resident, direct color | 60688 | 59936 |
-| Free below the COM limit | 9 | 539 |
+| File | 65015 | 60959 |
+| Resident, planar | 60688 | 54720 |
+| Resident, direct color | 60688 | 59968 |
+| Free in the segment | 9 | 2783 |
 
 `/25` saves another 8192 bytes. [What each mode keeps](VESA-MEMORY.md#what-each-mode-keeps)
 explains the difference.

@@ -8,7 +8,7 @@ from unicorn import x86_const as reg
 
 from qa.spec.dos import ROOT
 from qa.spec.pixels import native_rows
-from qa.spec.test_vesa_api import vesa_driver
+from qa.spec.test_vesa_api import place_text_buffer, vesa_driver
 
 pytestmark=pytest.mark.unit
 
@@ -108,6 +108,8 @@ class FontMachine:
             self.payload[do:do+size]=self.uc.mem_read((so >> 16)*16+(so & 65535),size)
 
     def call(self,name,*args):
+        if name not in ('font_open', 'initialize'):
+            place_text_buffer(self)
         for n,v in dict(CS=0x1000,DS=0x1000,ES=0x7890,SS=0x1000,SP=self.stack,EFLAGS=0x202).items(): self.put(n,v)
         self.uc.mem_write(0x10000+self.stack,struct.pack('<'+'H'*(len(args)+1),0xff00,*args))
         self.uc.emu_start(0x10000+self.symbols[name],0x1ff00,count=3000000)
