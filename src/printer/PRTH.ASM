@@ -108,30 +108,7 @@ D_0230		DB	88H, 0, 0, 0, 88H, 0, 0, 0	;背景1
 		DB	90H, 60H, 60H, 90H, 9, 6, 6 ,9	;背景7
 
 ;子程序:输出一字节图形数据
-S_015A		PROC	NEAR
-		TEST	BYTE PTR CS:D_020D,7	;判背景?
-		JZ	L_0179
-		PUSH	BP
-		PUSH	AX
-		MOV	AL,CS:D_020D		;功能字节2
-		AND	AL,7			;背景号
-		MOV	AH,8
-		MUL	AH
-		AND	BP,7			;取当前列末三位
-		ADD	BP,AX
-		POP	AX
-		OR	AL,CS:D_0230-8[BP]	;迭加背景图形字节
-		POP	BP
-L_0179:
-		TEST	BYTE PTR CS:D_020E,1	;反白?
-		JZ	L_0183
-		NOT	AL
-L_0183:
-		TEST	BYTE PTR CS:D_020D,8	;轻打?
-		JZ	S_0190
-		TEST	BP,1			;判奇数列?
-		JZ	S_0190
-		XOR	AL,AL			;变空列
+S_PUTDOT	PROC	NEAR
 S_0190:
 		MOV	DI,CS:D_DI		;取指针
 		CMP	DI,CS:D_BUF2		;判第一缓冲区尾?
@@ -141,7 +118,7 @@ S_0190:
 		MOV	CS:D_DI,DI		;存指针
 L_01A1:
 		RET
-S_015A		ENDP
+S_PUTDOT		ENDP
 		XOR	AH,AH
 S_01A2:
 		PUSH	DX
@@ -1409,15 +1386,7 @@ L_074F:
 		ADD	CX,BX			;加字符间距
 ;子程序:输出空列
 S_075B:
-		INC	BP
-		XOR	AL,AL
-		CALL	S_015A
-		XOR	AL,AL
-		CALL	S_015A
-		XOR	AL,AL
-		CALL	S_015A
-		LOOP	S_075B			;输出空列
-		RET
+		JMP	S_SPACES
 
 ;子程序:字符间距处理 CX=字符间距
 S_08B8:
@@ -1470,82 +1439,14 @@ L_0780:
 		TEST	AL,0CH			;非纵扩
 		JZ	L_0793
 L_0782:
-		CALL	S_0794			;纵扩二倍
+		CALL	S_TALL			;纵扩二倍
 L_0793:
-		CALL	S_0152			;输出
+		CALL	S_COLUMN			;输出
 		DEC	CL
 		JNZ	L_0780
 		RET
 
-;子程序:打印一列 DH-DL-BL=打印数据,CH=横向放大倍数
-S_0152:
-		PUSH	CX
-L_0153:
-		INC	BP
-		MOV	AL,DH
-		CALL	S_015A
-		MOV	AL,DL
-		CALL	S_015A
-		MOV	AL,BL
-		CALL	S_015A
-		DEC	CH
-		JNZ	L_0153
-		POP	CX
-		RET
-
-;子程序:纵扩一列 DH-DL-BL=一列数据 返回:DH-DL-BL=一列数据
-S_0794:
-		PUSH	CX
-L_0795:
-		TEST	CS:D_0210,1		;下半行?
-		JZ	L_079A
-		MOV	AL,DL
-		CALL	S_07A0
-		MOV	BL,CL
-		MOV	AL,DH
-		CALL	S_07B0
-		MOV	DL,CL
-		MOV	AL,DH
-		CALL	S_07A0
-		MOV	DH,CL
-		JMP	SHORT L_079C
-L_079A:
-		MOV	AL,DL
-		CALL	S_07B0
-		MOV	DH,CL
-		MOV	AL,BL
-		CALL	S_07A0
-		MOV	DL,CL
-		MOV	AL,BL
-		CALL	S_07B0
-		MOV	BL,CL
-L_079C:
-		POP	CX
-		RET
-;子程序:高半字节扩展
-S_07A0:
-		MOV	AH,4
-L_07A1:
-		RCL	AL,1
-		PUSHF
-		RCL	CL,1
-		POPF
-		RCL	CL,1
-		DEC	AH
-		JNZ	L_07A1
-		RET
-;子程序:低半字节扩展
-S_07B0:
-		MOV	AH,4
-L_07B1:
-		RCR	AL,1
-		PUSHF
-		RCR	CL,1
-		POPF
-		RCR	CL,1
-		DEC	AH
-		JNZ	L_07B1
-		RET
+		INCLUDE COLUMN.INC
 
 ;子程序:属性转换到RDHZK2
 	;位0=1垂直点阵,位9-下划线,位10-上划线,位11-下标,位12-上标
@@ -1698,40 +1599,75 @@ L_FEED:
 		INT	60H
 		RET
 
+;垂直点阵(每列3字节)转为24行水平点阵,每次转置8列8行. BP=点数
 S_XZ:
 		PUSH	BP
 		PUSH	BX
+		MOV	CL,3
+		SHR	BP,CL			;BP转横向字节数
 		MOV	SI,OFFSET BEGIN+512
 		MOV	DI,D_BUF2
-		MOV	CX,3			;3块
-		SHR	BP,CL			;BP转横向字节数
+		MOV	D_XZ,3			;3块
 L_XZ1:
-		PUSH	CX
-		MOV	CX,8			;8位
-L_XZ2:
+		MOV	D_XZ+2,BP
 		PUSH	SI
-		MOV	BX,BP			;横向字节
+L_XZ2:
+		MOV	AL,[SI]
+	IRP	N,<3,6,9,12,15,18,21>
+		OR	AL,[SI+N]
+	ENDM
+		JNZ	L_XZ3
+	REPT	8				;空白块
+		MOV	[DI],AL
+		ADD	DI,BP
+	ENDM
+		ADD	SI,24
+		JMP	SHORT L_XZ5
 L_XZ3:
-		MOV	DH,8			;8位
+		MOV	BYTE PTR D_XZ+4,8		;8列
 L_XZ4:
 		MOV	AL,[SI]
-		SHR	AL,CL
-		RCL	DL,1
 		ADD	SI,3
-		DEC	DH
+	IRP	R,<AH,BL,BH,CL,CH,DL,DH>
+		SHL	AL,1
+		RCL	R,1
+	ENDM
+		SHL	AL,1
+		RCL	BYTE PTR D_XZ+5,1
+		DEC	BYTE PTR D_XZ+4
 		JNZ	L_XZ4
-		MOV	[DI],DL
-		INC	DI
-		DEC	BX
-		JNZ	L_XZ3
+		MOV	AL,BYTE PTR D_XZ+5
+	IRP	R,<AH,BL,BH,CL,CH,DL,DH,AL>
+		MOV	[DI],R
+		ADD	DI,BP
+	ENDM
+L_XZ5:
+		MOV	AX,BP
+		SHL	AX,1
+		SHL	AX,1
+		SHL	AX,1
+		SUB	DI,AX
+		INC	DI			;下一横向字节
+		DEC	D_XZ+2
+		JZ	L_XZ6
+		JMP	L_XZ2
+L_XZ6:
+		MOV	AX,BP			;下一块在7行之后
+		SHL	AX,1
+		SHL	AX,1
+		SHL	AX,1
+		SUB	AX,BP
+		ADD	DI,AX
 		POP	SI
-		LOOP	L_XZ2
 		INC	SI
-		POP	CX
-		LOOP	L_XZ1
+		DEC	D_XZ
+		JZ	L_XZ7
+		JMP	L_XZ1
+L_XZ7:
 		POP	BX
 		POP	BP
 		RET
+D_XZ		DW	3 DUP(0)		;块数,余下字节数,第8行和列数
 
 ;子程序:打印页号
 S_DYYH:

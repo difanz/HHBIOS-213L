@@ -43,11 +43,25 @@
 | `video/GLYPHPLN.INC` | EGA, VGA | `E_LINES` |
 | `video/VIDTSR.INC` | EGA, HGA, VGA | `D_LEN0` |
 | `printer/KINSOKU.INC`, `PAGESET.INC` | PRNT, PRTH | |
+| `printer/COLUMN.INC` | PRNT, PRTH | `S_PUTDOT`, `D_020D`, `D_0210`, `D_0230` |
 
 An `IF` in these files marks a difference that the original modules had. Keep it
 unless a test shows that both adapters or modules want the same code. Example:
 `S_Q` preserves CX in INT10V but leaves its result there in INT10K, so only
 INT10V copies the value before dividing the tempo.
+
+## Printing
+
+`COLUMN.INC` settles the background, reverse video and light printing once per
+column, and doubles a column by nibbles. PRNT sends its bytes through
+`S_PUTDOT`. The command in front of the graphics asks INT 17h for the status
+(AH=2). Each graphics byte then relies on the status that the previous AH=0
+returned, and asks again only after an error, so a byte costs one BIOS call.
+`K_AL` in `S_PUTDOT` is patched for printers with the lowest pin first and for
+the P1351, which takes six dots in a byte.
+
+READ24/32/40 render a band row by row (`font/bitmap.c`). Only glyphs that are
+printed on their side go dot by dot.
 
 ## Refresh of directly written text
 

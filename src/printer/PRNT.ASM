@@ -1375,15 +1375,7 @@ L_868:
 		ADD	CX,BX			;加字符间距
 ;子程序:输出空列
 S_870:
-		INC	BP
-		XOR	AL,AL
-		CALL	S_1AA
-		XOR	AL,AL
-		CALL	S_1AA
-		XOR	AL,AL
-		CALL	S_1AA
-		LOOP	S_870			;输出空列
-		RET
+		JMP	S_SPACES
 
 ;子程序:字符间距处理 CX=字符间距
 S_880:
@@ -1440,42 +1432,27 @@ L_910:
 		JNZ	L_920
 		PUSH	WORD PTR CS:D_0210
 		SHR	CS:D_0210,1
-		CALL	S_960			;二倍
+		CALL	S_TALL			;二倍
 		POP	WORD PTR CS:D_0210
 		JMP	SHORT L_922
 L_920:
 		CMP	AL,4			;纵扩二倍?
 		JNZ	L_924
 L_922:
-		CALL	S_960			;纵扩二倍
+		CALL	S_TALL			;纵扩二倍
 		JMP	SHORT L_926
 L_924:
 		CALL	S_950			;纵扩三倍
 L_926:
-		CALL	S_940			;输出
+		CALL	S_COLUMN			;输出
 		DEC	CL
 		JNZ	L_910
-		RET
-
-;子程序:打印一列 DH-DL-BL=打印数据,CH=横向放大倍数
-S_940:
-		PUSH	CX
-L_942:
-		INC	BP
-		MOV	AL,DH
-		CALL	S_1AA
-		MOV	AL,DL
-		CALL	S_1AA
-		MOV	AL,BL
-		CALL	S_1AA
-		DEC	CH
-		JNZ	L_942
-		POP	CX
 		RET
 
 ;子程序:纵扩三倍
 S_950:
 		PUSH	CX
+		MOV	CH,BH
 		MOV	AL,CS:D_0210
 		CMP	AL,2
 		JBE	L_952
@@ -1493,75 +1470,26 @@ L_953:
 L_954:
 		MOV	AL,BL		;低
 L_955:
-		MOV	CH,8
-L_956:
-		MOV	CL,3
-L_957:
-		PUSH	AX
-		SHL	AL,1
-		RCL	BL,1
-		RCL	DX,1
+		MOV	BL,AL
+		AND	BX,0FH
+		SHL	BX,1
+		PUSH	WORD PTR CS:D_TRIPLE[BX]	;低半字节
+		MOV	BL,AL
+		MOV	CL,4
+		SHR	BL,CL
+		SHL	BX,1
+		MOV	DX,WORD PTR CS:D_TRIPLE[BX]	;高半字节
+		SHL	DX,CL
 		POP	AX
-		DEC	CL
-		JNZ	L_957
-		SHL	AL,1
-		DEC	CH
-		JNZ	L_956
+		OR	DL,AH
+		MOV	BL,AL
+		MOV	BH,CH			;字型
 		POP	CX
 		RET
+D_TRIPLE	DW	0,7,38H,3FH,1C0H,1C7H,1F8H,1FFH ;每位重复三次
+		DW	0E00H,0E07H,0E38H,0E3FH,0FC0H,0FC7H,0FF8H,0FFFH
 
-;子程序:纵扩一列 DH-DL-BL=一列数据 返回:DH-DL-BL=一列数据
-S_960:
-		PUSH	CX
-		TEST	CS:D_0210,1		;下半行?
-		JZ	L_962
-		MOV	AL,DL
-		CALL	S_970			;高半字节扩展
-		MOV	BL,CL
-		MOV	AL,DH
-		CALL	S_980			;低半字节扩展
-		MOV	DL,CL
-		MOV	AL,DH
-		CALL	S_970			;高半字节扩展
-		MOV	DH,CL
-		JMP	SHORT L_966
-L_962:
-		MOV	AL,DL
-		CALL	S_980			;低半字节扩展
-		MOV	DH,CL
-		MOV	AL,BL
-		CALL	S_970			;高半字节扩展
-		MOV	DL,CL
-		MOV	AL,BL
-		CALL	S_980			;低半字节扩展
-		MOV	BL,CL
-L_966:
-		POP	CX
-		RET
-;子程序:高半字节扩展
-S_970:
-		MOV	AH,4
-L_972:
-		RCL	AL,1
-		PUSHF
-		RCL	CL,1
-		POPF
-		RCL	CL,1
-		DEC	AH
-		JNZ	L_972
-		RET
-;子程序:低半字节扩展
-S_980:
-		MOV	AH,4
-L_982:
-		RCR	AL,1
-		PUSHF
-		RCR	CL,1
-		POPF
-		RCR	CL,1
-		DEC	AH
-		JNZ	L_982
-		RET
+		INCLUDE COLUMN.INC
 
 ;子程序:属性转换到READSL
 	;位0=1垂直点阵,位9-下划线,位10-上划线,位11-下标,位12-上标
@@ -1637,7 +1565,7 @@ L_993:
 		ADD	CX,AX			;CX*3
 L_994:
 		XOR	AL,AL
-		CALL	L_1AD			;送出无属性的AL
+		CALL	S_PUTDOT		;送出无属性的AL
 		LOOP	L_994
 L_995:
 		RET
@@ -2077,39 +2005,34 @@ S_1A2:
 		RET
 
 ;子程序:输出一字节图形数据
-S_1AA:
-		TEST	BYTE PTR CS:D_020D,7	;判背景?
-		JZ	L_1AB
-		PUSH	AX
-		MOV	AL,CS:D_020D		;功能字节2
-		AND	AL,7			;背景号
-		MOV	AH,8
-		MUL	AH
-		AND	BP,7			;取当前列末三位
-		ADD	BP,AX
-		POP	AX
-		OR	AL,CS:D_0230-8[BP]	;迭加背景图形字节
-L_1AB:
-		TEST	BYTE PTR CS:D_020E,1	;反白?
-		JZ	L_1AC
-		NOT	AL
-L_1AC:
-		TEST	BYTE PTR CS:D_020D,8	;轻打?
-		JZ	L_1AD
-		TEST	BP,1			;判奇数列?
-		JZ	L_1AD
-		XOR	AL,AL			;变空列
+; The command in front of the graphics has checked the printer. After that
+; the BIOS reports the status with every byte, so ask again only on an error.
+S_PUTDOT:
 K_AL		EQU	$			;若1351则 JMP L_0A60
-L_1AD:
-		JMP	SHORT S_1A0		;若字节反位则为 MOV AH,AL
+		JMP	SHORT S_DOT		;若字节反位则为 MOV AH,AL
+		PUSH	BX
 		PUSH	CX
-		MOV	CX,8
-L_1AE:
-		SHL	AH,1
-		RCR	AL,1
-		LOOP	L_1AE			;字节反位
+		MOV	BX,OFFSET D_MIRROR
+		MOV	CL,4
+		SHR	AL,CL
+		DB	2EH			;CS:
+		XLATB
+		XCHG	AL,AH
+		AND	AL,0FH
+		DB	2EH			;CS:
+		XLATB
+		SHL	AL,CL
+		OR	AL,AH			;字节反位
 		POP	CX
+		POP	BX
+S_DOT:
+		TEST	BYTE PTR CS:D_0207+1,29H	;上一字节后的状态
+		JNZ	L_DOT1
+		XOR	AH,AH
+		JMP	S_1A2
+L_DOT1:
 		JMP	S_1A0
+D_MIRROR	DB	0,8,4,0CH,2,0AH,6,0EH,1,9,5,0DH,3,0BH,7,0FH
 
 ;取点阵----------------------------------------------------------------------
 ;子程序:读16点阵字库
@@ -2151,7 +2074,7 @@ L_7B3:
 		DEC	AX
 		JNZ	L_7B3
 		XOR	SI,SI
-		IRET
+		RET
 
 ;子程序:读32点阵字库
 S_INT7C:
@@ -2211,21 +2134,32 @@ L_0A60: 					;P1351用3字节扩4字节子程序
 		CMP	D_0A50,3		;判3个?
 		JNZ	L_0A70
 		MOV	D_0A50,0		;清
-		MOV	CX,4
-		MOV	BX,OFFSET D_026C	;3字节缓冲区
-L_0A68:
-		PUSH	CX
+		MOV	BX,WORD PTR D_026C	;三字节分为四个6位
+		MOV	CX,WORD PTR D_026C+1
+		MOV	AL,BL
+		SHR	AL,1
+		SHR	AL,1
+		CALL	S_DOT
+		MOV	AL,BL
+		MOV	AH,BH
+		MOV	CL,4
+		SHR	AH,CL
+		SHL	AL,CL
+		AND	AL,30H
+		OR	AL,AH
+		CALL	S_DOT
+		MOV	AL,BH
+		AND	AL,0FH
+		SHL	AL,1
+		SHL	AL,1
+		MOV	AH,CH
 		MOV	CL,6
-		XOR	AL,AL
-L_0A6C:
-		SHL	BYTE PTR [BX+2],1
-		RCL	BYTE PTR [BX+1],1
-		RCL	BYTE PTR [BX],1
-		RCL	AL,1
-		LOOP	L_0A6C
-		CALL	S_1A0			;输出
-		POP	CX
-		LOOP	L_0A68
+		SHR	AH,CL
+		OR	AL,AH
+		CALL	S_DOT
+		MOV	AL,CH
+		AND	AL,3FH
+		CALL	S_DOT
 L_0A70:
 		POP	DS
 		POP	CX

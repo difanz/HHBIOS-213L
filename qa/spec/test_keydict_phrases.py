@@ -12,6 +12,7 @@ pytestmark = pytest.mark.unit
 PHRASE_SYMBOLS = tuple(dict.fromkeys((*SYMBOLS,
     'S_DICT_OPEN', 'Q_HANDLE', 'Q_SEG', 'Q_BASE', 'Q_CACHE', 'Q_PAGE', 'Q_SERIAL',
     'L_A634', 'S_A694', 'S_A980', 'AF9_A', 'D_BUF', 'A_BUF', 'D_2B98',
+    'S_A85A', 'D_2BAD', 'D_2B9A', 'D_2BA5', 'D_2BB0', 'D_2BB1', 'D_9668', 'D_966D',
     'D_95D5', 'D_95D6', 'D_9597', 'D_9648', 'D_2BD2', 'D_2BB9')))
 
 
@@ -19,8 +20,8 @@ PHRASE_SYMBOLS = tuple(dict.fromkeys((*SYMBOLS,
 def phrase_binary(assembler, source_dir, tmp_path_factory, request):
     output = tmp_path_factory.mktemp('keydict-phrases')
     source = source_file(source_dir, 'CKBD.ASM').read_bytes()
-    footer = (b"DB 'HHPHRASE'\r\nDW " + ', '.join(PHRASE_SYMBOLS).encode() +
-              b'\r\nSEG_TAIL ENDS')
+    footer = b"DB 'HHPHRASE'\r\n" + b''.join(
+        b'DW ' + name.encode() + b'\r\n' for name in PHRASE_SYMBOLS) + b'SEG_TAIL ENDS'
     source, count = re.subn(rb'SEG_TAIL\s+ENDS', lambda unused: footer, source)
     assert count == 1
     path = output / 'ckbd.asm'
@@ -148,6 +149,104 @@ def test_phrase_scan_and_selection_without_any_xms_manager(phrase_binary):
             assert local.choose(index) == compact.choose(index)
     assert local.moves == []
     assert local.read('T_FAULT', 1) == b'\0'
+
+
+def long_phrases(machine, count):
+    """A dictionary of `count` three-character and `count` longer phrases."""
+    data, three, longer = bytearray(16), [], []
+    data += bytes(c & 127 for c in machine.hanzi(5)) + machine.hanzi(6)
+    groups = len(data)
+    for i in range(count):
+        three.append((len(data), [(i * 37 + 9) % 6768, i * 101 % 6768, i % 3]))
+        data += b''.join(map(machine.hanzi, three[-1][1]))
+    # As in SPCZ.DAT, a masked Hanzi ends the last group.
+    data[groups:groups + 2] = bytes(c & 127 for c in data[groups:groups + 2])
+    multi = len(data)
+    for i in range(count):
+        longer.append((len(data), [i % 2, i * 53 % 6768, i % 5] +
+                       [(i + j) % 7 for j in range(1 + i % 4)]))
+        data += b''.join(map(machine.hanzi, longer[-1][1])) + b','
+    struct.pack_into('<5H', data, 0, groups, multi, len(data), len(data),
+                     len(data) + 64)
+    data[15] = 255
+    return data, three, longer
+
+
+@pytest.mark.parametrize('indexed', [False, True])
+def test_long_phrases_come_in_dictionary_order_including_the_first(
+        phrase_binary, indexed):
+    machine = PhraseMachine(phrase_binary, False)
+    data, three, longer = long_phrases(machine, 700)
+    machine.uc.mem_write(0x40000, bytes(data) + bytes(64))
+    if indexed:
+        machine.call('S_PHRASE_OPEN')
+    for phrases, tail in ((three, 1), (longer, 0)):
+        for number in (0, 1, 2, 7, 350, len(phrases) - 1):
+            wanted = phrases[number][1]
+            keys = phrase_keys(machine, *wanted[:3]) + (
+                b'`' if tail else phrase_keys(machine, wanted[-1]))
+            # A group's first record is stored masked; the search ignores it.
+            expected = [(offset, len(phrase) * 2) for offset, phrase in phrases
+                        if phrase_keys(machine, *phrase[:3]) == keys[:3] and
+                        (tail or phrase_keys(machine, phrase[-1]) == keys[3:])]
+            count, shown, words = machine.search(keys)
+            assert int.from_bytes(count, 'little') == len(expected), (number, keys)
+            assert shown[0]
+            assert [struct.unpack_from('<HB', words, i * 4)
+                    for i in range(shown[0])] == expected[:shown[0]]
+            assert machine.read('T_BUSY', 1) == machine.read('T_FAULT', 1) == b'\0'
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('keys', [b'a', b'ab', b'abc', b'b', b'z'])
+def test_coded_phrase_scan_finds_every_word_with_the_typed_prefix(
+        phrase_binary, reverse, keys):
+    machine = PhraseMachine(phrase_binary, False)
+    words = [code + machine.hanzi(number) * (1 + number % 2) for number, code in
+             enumerate((b'ab', b'b', b'abc', b'c', b'a', b'ab', b'ba', b'aab'))]
+    lengths, text, segment = 0x100, 0x200, 0x5000
+    machine.uc.mem_write(segment * 16 + lengths, bytes(map(len, words)))
+    machine.uc.mem_write(segment * 16 + text, b''.join(words))
+    last = len(words) - 1
+    start = last if reverse else 0
+    offsets = [text + sum(map(len, words[:i])) for i in range(len(words))]
+    machine.word('D_2B98', segment)
+    machine.word('D_2BAD', lengths + start)
+    machine.word('D_2B9A', offsets[start])
+    machine.write('D_2BA5', b'\xff' if reverse else b'\0')
+    machine.write('D_2BB0', bytes([len(keys)]))
+    machine.write('D_2BB1', keys.ljust(10, b'\0'))
+    machine.write('D_2BB9', b'\0')
+    machine.write('D_9668', b'\x50')
+    machine.write('D_966D', b'\0')
+    machine.write('D_9648', bytes(44))
+    end = lengths - 1 if reverse else lengths + len(words)
+    machine.call('S_A85A', DI=end, EFLAGS=0x602 if reverse else 0x202)
+    order = reversed(range(len(words))) if reverse else range(len(words))
+    expected = []
+    for index in order:
+        word = words[index]
+        if word.startswith(keys):
+            code = next(i for i, byte in enumerate(word) if byte > 0x7f)
+            expected.append((offsets[index] + code, len(word) - code))
+    found = machine.read('D_2BD2', 1)[0]
+    table = machine.read('D_9648', 44)
+    assert int.from_bytes(machine.read('D_9597'), 'little') == found == len(expected)
+    assert [struct.unpack_from('<HB', table, i * 4) for i in range(found)] == expected
+
+
+def test_an_indexed_search_moves_little_xms(phrase_binary):
+    machine = PhraseMachine(phrase_binary, False)
+    data, _, longer = long_phrases(machine, 700)
+    machine.uc.mem_write(0x40000, bytes(data) + bytes(64))
+    keys = phrase_keys(machine, *longer[699][1][:3], longer[699][1][-1])
+    machine.moves.clear()
+    linear = machine.search(keys)
+    scanned = len(machine.moves)
+    machine.call('S_PHRASE_OPEN')
+    machine.moves.clear()
+    assert machine.search(keys) == linear
+    assert len(machine.moves) * 4 < scanned
 
 
 @pytest.mark.parametrize('foreign', [False, True])

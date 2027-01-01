@@ -30,6 +30,13 @@ MUTANTS = [
      'query_and_phrase_spelling'),
     ('pinyin-clobbers-ax', 'pinyin.inc', b'ss:[bp+14],ax', b'ss:[bp+16],ax',
      'query_and_phrase_spelling'),
+    ('ignore-printer-status', 'PRNT.ASM', b'CS:D_0207+1,29H', b'CS:D_0207+1,0',
+     'error_in_the_graphics'),
+    ('wrong-transposed-bit', 'PRTH.ASM', b'RCL\tR,1', b'ROR\tR,1', 'transposed_columns'),
+    ('skip-first-long-phrase', 'CKBD.ASM', b'MOV\tSI,DS:[2]\t', b'CMP\tSI,DS:[2]\t',
+     'long_phrases_come'),
+    ('skip-empty-glyph-byte', 'bitmap.c', b'output += step * (int)count;', b';',
+     'bitmap_font'),
 ]
 
 

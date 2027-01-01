@@ -212,6 +212,12 @@ S_DICT_FETCH    ENDP
 
 S_DICT_LODSB    PROC    NEAR
                 PUSHF
+                CMP     CS:Q_HANDLE,0
+                JNE     L_QLB_MAPPED
+                LODSB
+                POPF
+                RET
+L_QLB_MAPPED:
                 PUSH    BX
                 MOV     BX,SI
                 CALL    S_DICT_BYTE
@@ -231,6 +237,12 @@ S_DICT_LODSB    ENDP
 
 S_DICT_LODSW    PROC    NEAR
                 PUSHF
+                CMP     CS:Q_HANDLE,0
+                JNE     L_QLW_MAPPED
+                LODSW
+                POPF
+                RET
+L_QLW_MAPPED:
                 PUSH    BX
                 MOV     BX,SI
                 CALL    S_DICT_WORD

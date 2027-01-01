@@ -3597,8 +3597,22 @@ S_A85A:
 		MOV	BP,D_2B9A		;当前内码指针
 		MOV	DS,D_2B98		;词表段
 L_A87C:
+		MOV	BL,CS:D_2BB1		;键入码首字节
+		XOR	AH,AH
+		CMP	CS:D_2BA5,AH		;反向查词表?
+		JNE	L_A87E
+L_A87D:
+		CMP	SI,DI			;正向: 跳过首字节不同的词
+		JE	L_A87F
+		CMP	DS:[BP],BL
+		JE	L_A899
+		LODSB				;词长
+		ADD	BP,AX			;内码指针下移
+		JMP	SHORT L_A87D
+L_A87E:
 		CMP	SI,DI			;查完?
 		JNZ	L_A899
+L_A87F:
 		PUSH	CS
 		POP	DS
 		MOV	AL,D_2BD2		;提示行重码数
@@ -3703,11 +3717,14 @@ S_A9000:
 		MOV	CS:D_2B98,DS
 
 		MOV	SI,DS:[4]		;扩展词库首
+		; These characters are all over the table. While T_BUSY is set
+		; each lookup fetches one word instead of a cache page.
+		INC	CS:T_BUSY
 L_A901:
 		CMP	CS:T_FAULT,0
-		JNE	L_A970
+		JNE	L_A939
 		CMP	SI,DS:[6]		;判:扩展词库尾?
-		JZ	L_A940			;判:基本词库
+		JZ	L_A93A			;判:基本词库
 		XOR	BP,BP
 L_A903:
 		PUSH	BX
@@ -3715,11 +3732,17 @@ L_A903:
 		CALL	S_DICT_BYTE
 		POP	BX
 		CMP	CS:T_FAULT,0
-		JNE	L_A970
+		JNE	L_A939
 		CMP	AL,',' ;判词尾?
 		JZ	L_A910
 		INC	BP
 		JMP	SHORT L_A903
+L_A939:
+		DEC	CS:T_BUSY
+		JMP	L_A970
+L_A93A:
+		DEC	CS:T_BUSY
+		JMP	L_A940
 L_A910:
 		CMP	BP,4			;二字词?
 		JNZ	L_A920
@@ -3749,7 +3772,6 @@ L_A920:
 L_A930:
 		CALL	S_SP8			;查多字词
 		JMP	SHORT L_A919
-
 L_A940:
 		CALL	S_PHRASE_SEARCH
 		JNC	L_A950
@@ -3790,6 +3812,8 @@ L_A946:
 		CALL	S_A990			;存
 		JMP	SHORT L_A944
 L_A950:
+		CALL	S_LONG_SEARCH
+		JNC	L_A970
 		CMP	CS:D_2CC1+3,'`'         ;第四键`只能是三字词
 		JNZ	L_A960
 		MOV	BP,6			;三字词
@@ -3801,13 +3825,15 @@ L_A951:
 		CALL	S_SP6
 		JMP	SHORT L_A951
 L_A960:
+		MOV	SI,DS:[2]		;多字词首,三字词区没有逗号
+L_A961:
 		CMP	CS:T_FAULT,0
 		JNE	L_A970
 		CMP	SI,DS:[4]		;四字词结束?
 		JZ	L_A970
 		CALL	S_SP8
 		INC	SI
-		JMP	SHORT L_A960
+		JMP	SHORT L_A961
 L_A970:
 		PUSH	CS			;结束
 		POP	DS
