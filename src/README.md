@@ -150,6 +150,11 @@ On EGA and VGA each port write is a bus access, and a cell used to take 12.
 HGA and CGA have no color registers. They also write a Hanzi in one color as
 words, and test for inverse and XOR once per glyph instead of once per row.
 
+CGA11 and CGA16 show 10 or 15 of the 25 rows. A cursor outside that window
+moves it, and `S_1BF7` draws each row that comes into view from the recorded
+text, calling `S_CHAR` directly with runs of equal characters. `S_SPDZ` counts
+two bytes to a column in the 320-dot modes; do not double its result.
+
 Policy belongs in C, as in `frame.c`. The row loops that write glyphs stay in
 assembly: `wcc -0` needs two far pointers there and reloads ES twice per scan
 line, 10 instructions against 5.
@@ -164,6 +169,17 @@ line, 10 instructions against 5.
 - A pure refactoring must leave the COM file identical. Copy `build/*.COM`
   first, rebuild, and compare with `cmp`. Change behavior in a separate commit
   that has a test.
+
+## Font readers
+
+- READ0 and READ1 keep the last disk sector (16 characters) and read the disk
+  again only for another sector or font. READ1 returns the glyph in the first
+  32 bytes of that buffer, so character 0 of a sector is always read.
+- READ4 saves, maps and restores the page frame for each glyph. EMS 4.0
+  functions 57h (move) and 4Fh (partial map) were 5% and 25% slower in JEMMEX.
+- READSL draws outlines in `D_BUF1`, two bits to a dot, and `CHANGE_TO_DOT`
+  fills them a word at a time. `HORITOVERT` turns rows into printer columns in
+  blocks of 8x8 dots.
 
 ## VESA.COM
 

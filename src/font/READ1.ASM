@@ -193,6 +193,16 @@ L_30:
 		MOV	CX,10H
 		DIV	CX
 		PUSH	DX
+		OR	DX,DX		;扇区首字已被字模覆盖
+		JZ	L_35
+		CMP	AX,D_SEC	;本扇区已在缓冲区?
+		JNE	L_35
+		CMP	BX,D_LIST
+		JE	L_65
+L_35:
+		MOV	D_LIST,0
+		PUSH	AX
+		PUSH	BX
 L_40:
 		CMP	AX,[BX+4]
 		JB	L_50
@@ -224,13 +234,17 @@ L_60:
 		MOV	BX,0
 		MOV	AX,201H
 		INT	13H
-
+		POP	BX
+		POP	AX
+		JC	L_65
+		MOV	D_SEC,AX	;记下已读入的扇区
+		MOV	D_LIST,BX
+L_65:
 		POP	AX
 		OR	AX,AX
 		JZ	L_70
 		MOV	CX,20H
 		MUL	CX
-		ADD	AX,BX
 		MOV	SI,AX
 		XOR	DI,DI
 		REP	MOVSB
@@ -247,6 +261,8 @@ L_80:
 		POP	AX
 		IRET
 
+D_SEC		DW	0			;缓冲区内的扇区序号
+D_LIST		DW	0			;         字库,=0无效
 D_JT		DW	0
 D_FT		DW	0
 D_BUF		DB	512 DUP (0)

@@ -806,14 +806,15 @@ L_1401:
 
 		MOV	SI,DI
 		MOV	DI,OFFSET D_TSBC	;提示行保存区
-		MOV	CX,80*4
-L_1404:
-		MOV	AL,ES:[SI]		;保存被提示行复盖的内容
-		MOV	AH,ES:[SI+2000H]
-		MOV	CS:[DI],AX
-		INC	SI
-		ADD	DI,2
-		LOOP	L_1404
+		PUSH	DS
+		PUSH	ES
+		POP	DS
+		PUSH	CS
+		POP	ES
+		CALL	S_TSBC		;保存被提示行复盖的内容
+		ADD	SI,2000H-80*4
+		CALL	S_TSBC
+		POP	DS
 L_1405:
 		MOV	DL,' '
 		MOV	CX,80			;清提示行
@@ -885,14 +886,21 @@ L_1440:
 		MOV	CS:D_0059,DL		;清提示行
 		CALL	S_SPDZ			;计算光标DX在实屏区地址→DI
 		MOV	SI,OFFSET D_XPQ+25*80*2 ;提示行保存区
-		MOV	CX,80*4
-L_1441:
-		MOV	AX,CS:[SI]		;恢复被提示行复盖的内容
-		MOV	ES:[DI],AL
-		MOV	ES:[DI+2000H],AH
-		ADD	SI,2
-		INC	DI
-		LOOP	L_1441
+		PUSH	DS
+		PUSH	CS
+		POP	DS
+		CALL	S_TSBC		;恢复被提示行复盖的内容
+		ADD	DI,2000H-80*4
+		CALL	S_TSBC
+		POP	DS
+		JMP	L_RET
+
+;子程序:DS:SI→ES:DI搬移一行的4条扫描线
+S_TSBC		PROC	NEAR
+		MOV	CX,80*2
+		REP	MOVSW
+		RET
+S_TSBC		ENDP
 L_1442:
 		JMP	L_RET
 L_1450:

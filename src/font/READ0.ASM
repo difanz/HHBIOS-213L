@@ -166,6 +166,14 @@ L_1:
 		MOV	CX,10H			;每扇区16个汉字
 		DIV	CX
 		PUSH	DX
+		CMP	AX,D_SEC	;本扇区已在缓冲区?
+		JNE	L_5
+		CMP	BX,D_LIST
+		JE	L_40
+L_5:
+		MOV	D_LIST,0
+		PUSH	AX
+		PUSH	BX
 L_10:
 		CMP	AX,DS:[BX+4]
 		JB	L_20
@@ -197,7 +205,12 @@ L_30:
 		MOV	BX,30H
 		MOV	AX,201H
 		INT	13H
-
+		POP	BX
+		POP	AX
+		JC	L_40
+		MOV	D_SEC,AX	;记下已读入的扇区
+		MOV	D_LIST,BX
+L_40:
 		POP	AX
 		MOV	DX,CS
 		ADD	DX,AX
@@ -222,6 +235,8 @@ L_30:
 		IRET
 INT_7F		ENDP
 
+D_SEC		DW	0			;缓冲区内的扇区序号
+D_LIST		DW	0			;         字库,=0无效
 D_JT		DW	0			;简体扇区链表首
 D_FT		DW	0			;繁体扇区链表首
 D_BUF		DB	512 DUP (0)

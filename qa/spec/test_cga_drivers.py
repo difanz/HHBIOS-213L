@@ -104,3 +104,67 @@ def test_scroll_moves_whole_rows(cga, function, window, lines):
             assert code == (65+source if top <= source <= bottom else 32), row
         else:
             assert code == 65+row, row
+
+
+def text_drivers(cga):
+    if cga[0] == 'CGA':
+        pytest.skip('CGA.COM shows all 25 rows.')
+    return CgaScreen(cga)
+
+
+def test_moving_the_window_draws_the_recorded_rows(cga):
+    """Rows that come into view look as they did when they were written."""
+    screen, last = text_drivers(cga), LAST[cga[0]]
+    text = [((b'   line %2d ' % row)+WORD*(row+1)+b'  ===').ljust(80) for row in range(25)]
+    for row in range(last+1):
+        screen.type(row, 0, text[row], 0x70 if row % 3 == 0 else 7)
+    screen.type(4, 60, b' ', 0x70, 9)
+    first = [screen.row(row) for row in range(last+1)]
+    screen.call(AX=0x0200, BX=0, DX=24*256)
+    for row in range(25-last-1, 25):
+        if row > last:
+            screen.type(row, 0, text[row], 0x70 if row % 3 == 0 else 7)
+    cost = screen.cost(lambda: screen.call(AX=0x0200, BX=0, DX=0))
+    assert [screen.row(row) for row in range(last+1)] == first
+    assert cost['instructions'] < 140000
+
+
+def test_cleared_rows_forget_their_attribute(cga):
+    screen, last = text_drivers(cga), LAST[cga[0]]
+    for row in range(last+1):
+        screen.type(row, 0, b' ', 0x70, 80)
+    screen.call(AX=0x0600, BX=0x0700, CX=0, DX=0x184f)
+    screen.call(AX=0x0200, BX=0, DX=24*256)
+    screen.call(AX=0x0200, BX=0, DX=0)
+    assert not any(any(line) for row in range(last+1) for line in screen.row(row))
+
+
+def test_wide_mode_places_rows_and_colors(cga):
+    """320x200: two bytes to a column, the same scan lines to a row."""
+    screen = text_drivers(cga)
+    screen.call(AX=4)
+    screen.call(AX=0x0100, CX=0x2000)
+    for row in (2, 6):
+        screen.type(row, 4, WORD, 2)
+        screen.type(row, 4, WORD, 2)  # Writing again must not combine the dots.
+        rows = screen.row(row)
+        for side in range(2):
+            glyph = expected_hanzi(cga[0], side, 0)
+            shown = [int.from_bytes(line[8+2*side:10+2*side], 'big') for line in rows]
+            assert shown == [sum((byte >> bit & 1) << 2*bit+1 for bit in range(8))
+                             for byte in glyph]
+        assert all(not any(line[:8]+line[12:]) for line in rows)
+
+
+def test_hint_line_gives_back_the_screen(cga):
+    if cga[0] != 'CGA':
+        pytest.skip('Only CGA.COM covers text with the hint line.')
+    screen = CgaScreen(cga)
+    for row in range(25):
+        screen.type(row, 0, WORD*40)
+    screen.call(AX=0x0200, BX=0, DX=0)
+    before = screen.pixels()
+    screen.call(AX=0x1400)
+    assert screen.pixels() != before
+    screen.call(AX=0x1404)
+    assert screen.pixels() == before

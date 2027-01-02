@@ -37,6 +37,11 @@ MUTANTS = [
      'long_phrases_come'),
     ('skip-empty-glyph-byte', 'bitmap.c', b'output += step * (int)count;', b';',
      'bitmap_font'),
+    ('merge-unlike-attributes', 'CGATEXT.INC', b'CMP\tBL,DS:[SI+D_SXQ]', b'CMP\tBL,BL',
+     'moving_the_window'),
+    ('reuse-other-font-sector', 'READ0.ASM', b'CMP\tBX,D_LIST', b'CMP\tBX,BX',
+     'keeps_the_fonts_apart'),
+    ('unfilled-outline', 'READSL.ASM', b'CMP\tBP,1\t', b'CMP\tBP,9\t', 'vector_outline'),
 ]
 
 

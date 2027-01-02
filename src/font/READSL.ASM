@@ -726,77 +726,83 @@ ENLARGE 	ENDP
 ;lps
 ;dot_buffer
 ;arr
+; Turn the rows in D_BUF2 into columns in D_BUF3, 8x8 dots at a time. The
+; rows behind the last one are clear, so a part of a block needs no care.
 HORITOVERT	PROC	NEAR
-		XOR	DX,DX
+		PUSH	BP
+		MOV	CL,3
+		MOV	BP,WDTH
+		ADD	BP,7
+		SHR	BP,CL		;BP=每行字节数
+		MOV	WDTH_WORD,BP
 		MOV	AX,LPS
-		MOV	CX,8
-		DIV	CX
-		MOV	LPS_DX,DX
-		MOV	LPS_WORD,AX
-
-		MOV	CX,WDTH
-		ADD	CX,7
-		SHR	CX,1
-		SHR	CX,1
-		SHR	CX,1
-		MOV	WDTH_WORD,CX
-
+		ADD	AX,7
+		SHR	AX,CL
+		MOV	LPS_WORD,AX	;每列字节数
 		MOV	SI,OFFSET D_BUF2
 		MOV	DI,OFFSET D_BUF3
-_HRTOVT:
-		PUSH	CX
-		MOV	CX,8
-_ROTSHFT8R:
+L_HV1:
 		PUSH	SI
-		PUSH	CX
-		MOV	DX,LPS_WORD
-_ROTSHFTROW:
-		OR	DX,DX
-		JZ	_ROTSHFTLSTROW
+		MOV	AX,LPS_WORD
+		MOV	LPS_DX,AX
+L_HV2:
+		PUSH	DI
+		XOR	AL,AL
+		MOV	BX,SI
+		MOV	CL,8
+L_HV3:
+		OR	AL,[BX]
+		ADD	BX,BP
+		DEC	CL
+		JNZ	L_HV3
+		OR	AL,AL
+		JNZ	L_HV4
+		MOV	SI,BX		;空白块
 		MOV	CX,8
-		CALL	VERTCX
+L_HV5:
+		MOV	[DI],AL
+		ADD	DI,LPS_WORD
+		LOOP	L_HV5
+		JMP	SHORT L_HV7
+L_HV4:
+		MOV	D_HV,8		;8行
+L_HV6:
+		MOV	AL,[SI]
+		ADD	SI,BP
+	IRP	R,<AH,BL,BH,CL,CH,DL,DH>
+		SHL	AL,1
+		RCL	R,1
+	ENDM
+		SHL	AL,1
+		RCL	D_HV+1,1
+		DEC	D_HV
+		JNZ	L_HV6
+		MOV	AL,D_HV+1
+	IRP	R,<AH,BL,BH,CL,CH,DL,DH,AL>
+		MOV	[DI],R
+		ADD	DI,LPS_WORD
+	ENDM
+L_HV7:
+		MOV	AX,DI		;下一组8列
+		POP	DI
 		INC	DI
-		DEC	DX
-		JMP	SHORT _ROTSHFTROW
-_ROTSHFTLSTROW:
-		MOV	CX,LPS_DX
-		OR	CX,CX
-		JZ	_NO_THIS_LINE
-		CALL	VERTCX
+		DEC	LPS_DX
+		JZ	L_HV8
+		JMP	L_HV2
+L_HV8:
+		MOV	DI,AX
+		SUB	DI,LPS_WORD
 		INC	DI
-_NO_THIS_LINE:
-		POP	CX
 		POP	SI
-		LOOP	_ROTSHFT8R
 		INC	SI
-		POP	CX
-		LOOP	_HRTOVT
+		DEC	WDTH_WORD
+		JZ	L_HV9
+		JMP	L_HV1
+L_HV9:
+		POP	BP
 		RET
 HORITOVERT	ENDP
-
-;----------------------------------------------------------------------------
-;ds:si=source buffer
-;ds:di=target buffer
-;cx=lines (<=8)
-;wdth_word
-VERTCX		PROC	NEAR
-		OR	CX,CX
-		JZ	_OUT_ROTSHFTL
-		MOV	BX,CX
-_ROTSHFTL:
-		SHL	BYTE PTR [SI],1
-		RCL	BYTE PTR [DI],1
-		ADD	SI,WDTH_WORD
-		LOOP	_ROTSHFTL
-		MOV	CX,BX
-		XCHG	CH,CL
-		MOV	CL,8
-		SUB	CL,CH
-		JZ	_OUT_ROTSHFTL
-		SHL	BYTE PTR [DI],CL
-_OUT_ROTSHFTL:
-		RET
-VERTCX		ENDP
+D_HV		DB	0,0			;余下行数,第8列
 
 ;============================================================================
 
@@ -831,13 +837,31 @@ WORD_PROCESS	PROC	NEAR
 		MOV	WORD_WIDTH,AX
 		MOV	START_LINE,BX
 		MOV	BYTEORWORD,BP
-		MOV	DI,OFFSET D_BUF1
-		MOV	CX,WORD_SIZE/8*FIX_LPS
+		PUSH	AX
+		MOV	DI,OFFSET D_ROW	;各行首偏移
+		SHL	AX,1
+		MOV	DX,AX
 		XOR	AX,AX
+		MOV	CX,FIX_LPS
+WP1:
+		STOSW
+		ADD	AX,DX
+		LOOP	WP1
+		MOV	D_LEFT,CX
+		POP	AX
+		MUL	LPS		;本次用到的字数
+		ADD	AX,4
+		MOV	CX,WORD_SIZE/8*FIX_LPS
+		CMP	AX,CX
+		JAE	WP2
+		MOV	CX,AX
+WP2:
+		XOR	AX,AX
+		MOV	DI,OFFSET D_BUF1
 		REP	STOSW
 		MOV	DI,OFFSET D_BUF2
-		MOV	CX,WORD_SIZE/8*FIX_LPS
-		REP	STOSB
+		MOV	CX,WORD_SIZE/16*FIX_LPS
+		REP	STOSW
 MPB:
 	;	XOR	AX,AX
 		LODSW		       ; UPDATA 6.19
@@ -1480,18 +1504,16 @@ WRITE_2_BIT	PROC	NEAR
 		JS	WR
 		CMP	DX,LPS
 		JNB	WR
-		PUSH	AX
-		MOV	AX,DX
-		MUL	WORD_WIDTH
-		SHL	AX,1
 		MOV	CX,BX
 		AND	CX,11B
-		SHR	BX,1
-		SHR	BX,1
-		ADD	AX,BX
 		SHL	CX,1
-		MOV	BX,AX
-		POP	AX
+		SHR	BX,1
+		SHR	BX,1
+		PUSH	SI
+		MOV	SI,DX
+		SHL	SI,1
+		ADD	BX,D_ROW[SI]
+		POP	SI
 		MOV	AL,D_BUF1[BX]
 		SHL	AL,CL
 		AND	AL,11000000B
@@ -1679,72 +1701,63 @@ NORMAL_WRITE	PROC	NEAR
 		RET
 NORMAL_WRITE	ENDP
 
-;  IN:	two_bit_buffer
-;	dot_buffer
-;	lps
-;	word_width
-; Change: ah,al:  two bit mark	    cx: count of dot
-;	     dx:  count of line     si: two bit mark offset
-;	     di:  dot mark offset   bp: count of level
-;	     bx:  dot type enter offset
-DT_ENTER	DW	OFFSET DT00
-		DW	OFFSET DT01
-		DW	OFFSET DT10
-		DW	OFFSET DT11
-
+; Fill the outline: D_BUF1 has two bits for a dot, 01 enters, 10 leaves and
+; 11 is a dot on its own. Most words are empty and give eight equal dots.
 CHANGE_TO_DOT	PROC	NEAR
-		XOR	AX,AX
-		XOR	BX,BX
 		MOV	SI,OFFSET D_BUF1
 		MOV	DI,OFFSET D_BUF2
 		MOV	DX,LPS
+		OR	DX,DX
+		JZ	CT9
 CT0:
-		XOR	BP,BP
+		XOR	BP,BP		;层数
 		MOV	CX,WORD_WIDTH
 CT1:
-		PUSH	CX
-		MOV	CX,2
+		LODSW
+		OR	AX,AX
+		JNZ	CT3
+		OR	BP,BP
+		JZ	CT2
+		DEC	AX
 CT2:
-		PUSH	CX
-		MOV	CX,4
-		MOV	AL,[SI]
-CT3:
-		SHL	AX,1
-		SHL	AX,1
-		MOV	BL,AH
-		SHL	BX,1
-		JMP	DT_ENTER[BX]
-DT00:
-		CMP	BP,0
-		JNZ	CT4
-		CLC
-		JMP	SHORT EXIT
-CT4:
-		STC
-		JMP	SHORT EXIT
-DT01:
-		INC	BP
-		STC
-		JMP	SHORT EXIT
-DT10:
-		DEC	BP
-DT11:
-		STC
-EXIT:
-		RCL	BYTE PTR [DI],1
-		XOR	AH,AH
-		LOOP	CT3
-		POP	CX
-		INC	SI
-		LOOP	CT2
-		POP	CX
-		INC	DI
+		STOSB
 		LOOP	CT1
 		DEC	DX
 		JNZ	CT0
+CT9:
 		RET
+CT3:
+		XCHG	AL,AH		;前四点在高字节
+		PUSH	CX
+		MOV	CX,8
+CT4:
+		SHL	AX,1
+		JC	CT6
+		SHL	AX,1
+		JC	CT5
+		CMP	BP,1		;00:层数非0为点
+		CMC
+		JMP	SHORT CT8
+CT5:
+		INC	BP
+		STC
+		JMP	SHORT CT8
+CT6:
+		SHL	AX,1
+		JC	CT8
+		DEC	BP
+		STC
+CT8:
+		RCL	BL,1
+		LOOP	CT4
+		POP	CX
+		MOV	AL,BL
+		JMP	CT2
 CHANGE_TO_DOT	ENDP
 
+D_ROW		DW	FIX_LPS DUP (0)
+; A stroke on the left edge may mark the dot before the buffer.
+D_LEFT		DW	0
 D_BUF1		DB	(WORD_SIZE/4)*FIX_LPS DUP (0)
 D_BUF2		DB	(WORD_SIZE/8)*FIX_LPS DUP (0)
 D_BUF3		DB	2500 DUP(0)			;		10.30

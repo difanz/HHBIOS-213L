@@ -198,33 +198,42 @@ L_K24_1:
 		RET
 S_K24		ENDP
 
-;子程序:一水平点阵变垂直点阵
+;子程序:一水平点阵变垂直点阵 SI=16行,DI=8列(每列空,上,下三字节)
 S_CZDZ		PROC	NEAR
-		MOV	CL,8
-L_CZ1:
-		PUSH	SI
-		XOR	AL,AL
-		STOSB
-		CALL	S_CL
-		CALL	S_CL
-		POP	SI
-		LOOP	L_CZ1
+		INC	DI
+		CALL	S_CZ8
+		INC	DI
+		CALL	S_CZ8
+		ADD	DI,22		;下一组8列
 		RET
 S_CZDZ		ENDP
 
-;子程序:处理一列
-S_CL		PROC	NEAR
-		MOV	DL,8
-L_CL1:
+;子程序:SI处8行转为DI处8列,列距3字节
+S_CZ8		PROC	NEAR
+		PUSH	BP
+		MOV	BP,8
+L_CZ1:
 		LODSB
-		SHR	AL,CL
-		RCL	BL,1
-		DEC	DL
-		JNZ	L_CL1
-		MOV	AL,BL
-		STOSB
+	IRP	R,<AH,BL,BH,CL,CH,DL,DH>
+		SHL	AL,1
+		RCL	R,1
+	ENDM
+		SHL	AL,1
+		RCL	BYTE PTR DS:[104H],1
+		DEC	BP
+		JNZ	L_CZ1
+		POP	BP
+		MOV	[DI],AH
+		MOV	[DI+3],BL
+		MOV	[DI+6],BH
+		MOV	[DI+9],CL
+		MOV	[DI+12],CH
+		MOV	[DI+15],DL
+		MOV	[DI+18],DH
+		MOV	AL,BYTE PTR DS:[104H]
+		MOV	[DI+21],AL
 		RET
-S_CL		ENDP
+S_CZ8		ENDP
 
 ;子程序:AL反位
 S_FW		PROC	NEAR
