@@ -15,6 +15,7 @@ from unicorn import x86_const as reg
 from qa.spec.build import asm_includes, build_mixed
 
 pytestmark = pytest.mark.unit
+CGA_DATA = ('_CgaColumns', '_CgaText', '_CgaAttribute', '_CgaPair')
 
 
 @pytest.fixture(scope='module', params=['VGA', 'EGA', 'HGA', 'CGA', 'CGA11', 'CGA16'])
@@ -33,7 +34,10 @@ def legacy_video(request, assembler, source_dir, tmp_path_factory):
     if name in ('VGA', 'EGA'):
         symbols += ['D_VBEBUSY']
     if name in ('CGA11', 'CGA16'):
-        symbols += ['D_49', 'D_4A', 'D_ZFQ', 'D_SXQ', 'D_BZQ', 'S_XSGB']
+        symbols += ['_CgaMode', *CGA_DATA]
+        source = source.replace(b'EXTRN\t\tSYSCALL _CgaMode:BYTE', b'EXTRN SYSCALL _CgaMode:BYTE\r\n' +
+                                b''.join(b'EXTRN SYSCALL ' + symbol.encode() + b':BYTE\r\n'
+                                         for symbol in CGA_DATA))
     marker = b'VIDEO-IRQ-SYMBOLS'
     table = b'DB "' + marker + b'"\r\n'
     table += ('DW ' + ','.join('OFFSET ' + symbol for symbol in symbols) + '\r\n').encode()
@@ -44,7 +48,7 @@ def legacy_video(request, assembler, source_dir, tmp_path_factory):
     assembly = directory / (name + '.ASM')
     assembly.write_bytes(source)
     output = directory / (name + '.COM')
-    if name in ('VGA', 'EGA', 'HGA'):
+    if name != 'CGA':
         binary = build_mixed(assembly, output, source_dir, assembler)
     else:
         result = subprocess.run([assembler, '-q', '-0', '-Zm', '-bin',
@@ -289,25 +293,17 @@ def test_cga_mode_fallback_geometry_and_preserved_text(legacy_video, mode):
         pytest.skip('The compact CGA renderers provide this mode fallback.')
     machine = LegacyVideo(legacy_video)
     old_text = b'Z' * 2000
-    for symbol in ('D_ZFQ', 'D_SXQ', 'D_BZQ'):
+    for symbol in ('_CgaText', '_CgaAttribute', '_CgaPair'):
         machine.write(symbol, old_text)
-    # Adapter cursor drawing is independently exercised in the DOS guest.
-    def skip_cursor(uc, address, size, _):
-        stack = machine.get('SS') * 16 + machine.get('SP')
-        target = struct.unpack('<H', uc.mem_read(stack, 2))[0]
-        machine.put('SP', machine.get('SP') + 2)
-        machine.put('IP', target)
-    entry = machine.address('S_XSGB')
-    machine.uc.hook_add(UC_HOOK_CODE, skip_cursor, begin=entry, end=entry)
     machine.enter(AX=mode)
     actual = min(mode & 0x7f, 6)
     assert machine.bios_calls == [actual | (mode & 0x80), 0x0b00 | actual | (mode & 0x80)]
-    assert machine.read('D_49') == bytes([actual])
-    assert machine.read('D_4A') == bytes([80 if actual == 6 else 40])
+    assert machine.read('_CgaMode') == bytes([actual])
+    assert machine.read('_CgaColumns') == bytes([80 if actual == 6 else 40])
     assert bytes(machine.uc.mem_read(0x20100, 2)) == bytes([actual, actual])
     assert machine.read('IN_INT10') == b'\0'
-    for symbol in ('D_ZFQ', 'D_SXQ', 'D_BZQ'):
-        expected = old_text if mode & 0x80 else bytes([3 if symbol == 'D_SXQ' else 0]) * 2000
+    for symbol in ('_CgaText', '_CgaAttribute', '_CgaPair'):
+        expected = old_text if mode & 0x80 else bytes([3 if symbol == '_CgaAttribute' else 0]) * 2000
         assert machine.read(symbol, 2000) == expected
 
 

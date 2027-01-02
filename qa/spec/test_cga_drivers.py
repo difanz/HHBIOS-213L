@@ -1,4 +1,6 @@
 """The CGA drivers draw the glyph they were given, and scroll whole rows."""
+import random
+
 import pytest
 
 from qa.spec.cga_screen import LINES, CgaScreen, build_cga
@@ -49,8 +51,6 @@ def test_hanzi_pixels(cga, left, right, column):
 
 @pytest.mark.parametrize('count', [1, 2, 79, 80, 161])
 def test_repeated_character(cga, count):
-    if count > 80 and cga[0] != 'CGA':
-        pytest.skip('CGA11 and CGA16 repeat a character within one row only.')
     screen = CgaScreen(cga)
     screen.type(2, 0, b'A', 7, count)
     rom = list(ascii_glyph(ord('A'))[:8])
@@ -156,6 +156,176 @@ def test_wide_mode_places_rows_and_colors(cga):
         assert all(not any(line[:8]+line[12:]) for line in rows)
 
 
+class Console:
+    """What the 25 recorded rows and the window on them should be."""
+
+    def __init__(self, screen):
+        self.screen, self.last, self.top = screen, LAST[screen.name], 0
+        self.cells = [[None]*80 for _ in range(25)]
+
+    def move(self, row, column):
+        self.screen.call(AX=0x200, BX=0, DX=row*256+column)
+        self.top = max(min(self.top, row), row-self.last)
+
+    def write(self, row, column, text, attribute):
+        at, size = row*80+column, 0
+        while size < len(text) and at < 2000:
+            size = 2 if text[0] > 0xa0 else 1
+            if at+size > 2000:
+                break
+            for i in range(size):
+                # Overwriting half a Hanzi leaves the other half without a meaning.
+                for beside in (-1, 1):
+                    if 0 <= at+i+beside < 2000 and not 0 <= i+beside < size:
+                        other = self.cells[(at+i+beside)//80][(at+i+beside) % 80]
+                        mine = self.cells[(at+i)//80][(at+i) % 80]
+                        if mine and mine[2] == -beside and other and other[2] == beside:
+                            self.cells[(at+i+beside)//80][(at+i+beside) % 80] = 'half'
+                self.move((at+i)//80, (at+i) % 80)
+                self.screen.call(AX=0x900+text[i], BX=attribute, CX=1)
+            for i in range(size):
+                side = 0 if size == 1 else 1 if i else -1
+                self.cells[(at+i)//80][(at+i) % 80] = (text[:size], attribute, -side)
+            at, text, size = at+size, text[size:], 0
+
+    def scroll(self, down, lines, top, left, bottom, right):
+        self.screen.call(AX=0x700+lines if down else 0x600+lines, BX=0x700,
+                         CX=top*256+left, DX=bottom*256+right)
+        old = [row[:] for row in self.cells]
+        for row in range(top, bottom+1):
+            source = row-lines if down else row+lines
+            for column in range(left, right+1):
+                self.cells[row][column] = (old[source][column] if lines and
+                                           top <= source <= bottom else (b' ', 7, 0))
+            for a, b in ((left-1, left), (right, right+1)):
+                if a >= 0 and b < 80:
+                    pair = self.cells[row][a], self.cells[row][b]
+                    if old[row][a] and old[row][a] != 'half' and old[row][a][2] == 1 or \
+                            pair[0] and pair[0] != 'half' and pair[0][2] == 1 or \
+                            pair[1] and pair[1] != 'half' and pair[1][2] == -1:
+                        self.cells[row][a] = self.cells[row][b] = 'half'
+
+    def glyph(self, cell):
+        text, attribute, side = cell
+        name = self.screen.name
+        flip = 255 if attribute & 0x70 else 0
+        if len(text) == 2:
+            dots = hanzi_glyph(text[0]*256+text[1])
+            rows = [dots[i*2+(side == -1)] for i in range(16)]
+        else:
+            rom = ascii_glyph(text[0])[:8]
+            rows = [0]*4+[rom[i] for i in (0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 7)]
+            if name == 'CGA16':
+                return bytes(byte ^ flip for byte in [0]*4+list(rom))
+        rows = fold(name, rows)
+        tail = 2 if name == 'CGA11' else 0
+        return bytes(byte ^ (flip if i < len(rows)-tail else 0) for i, byte in enumerate(rows))
+
+    def check(self):
+        compared = 0
+        for line in range(self.last+1):
+            shown = self.screen.row(line)
+            for column, cell in enumerate(self.cells[self.top+line]):
+                if cell == 'half':
+                    continue
+                wanted = self.glyph(cell) if cell else bytes(len(shown))
+                assert bytes(row[column] for row in shown) == wanted, (
+                    self.top, line, column, cell)
+                compared += 1
+        return compared
+
+
+@pytest.mark.parametrize('seed', range(4))
+def test_random_console_work_matches_the_record(cga, seed):
+    """Writes, scrolls and window moves in any order, all through INT 10h."""
+    screen, choose = text_drivers(cga), random.Random(seed)
+    console, compared = Console(screen), 0
+    for _ in range(45):
+        kind = choose.random()
+        if kind < .5:
+            text = b''.join(choose.choice((WORD*choose.randrange(1, 5), b'a', b'  ', b'Quick'))
+                            for _ in range(choose.randrange(1, 9)))
+            console.write(choose.randrange(25), choose.randrange(80), text,
+                          choose.choice((7, 7, 0x70)))
+        elif kind < .7:
+            console.move(choose.randrange(25), choose.randrange(80))
+        else:
+            top, bottom = sorted(choose.randrange(25) for _ in range(2))
+            left, right = (0, 79) if choose.random() < .6 else sorted(
+                choose.randrange(80) for _ in range(2))
+            console.scroll(choose.random() < .5, choose.choice((0, 1, 1, 2, 7, 30)),
+                           top, left, bottom, right)
+        compared += console.check()
+    assert compared > 20000
+
+
+def test_hanzi_across_two_rows(cga):
+    screen = text_drivers(cga)
+    screen.type(3, 79, WORD[:1])
+    screen.type(4, 0, WORD[1:])
+    for _ in range(2):
+        for row, column, side in ((3, 79, 0), (4, 0, 1)):
+            assert [line[column] for line in screen.row(row)] == expected_hanzi(cga[0], side, 0)
+        screen.call(AX=0x200, BX=0, DX=24*256)
+        screen.call(AX=0x200, BX=0, DX=0)
+
+
+def test_terminal_output_wraps_to_the_next_row(cga):
+    """A full row moves the cursor down. It scrolls only from the last row."""
+    screen = text_drivers(cga)
+    screen.type(0, 0, b'top')
+    top = screen.row(0)
+    screen.call(AX=0x200, BX=0, DX=2*256)
+    for byte in b'x'*81:
+        screen.call(AX=0xe00+byte, BX=7)
+    screen.call(AX=0x300, BX=0)
+    assert screen.get('DX') == 3*256+1
+    assert screen.row(0) == top
+
+
+def test_string_output_keeps_positions_in_a_moved_window(cga):
+    screen = text_drivers(cga)
+    screen.call(AX=0x200, BX=0, DX=24*256+5)
+    text = b'ab\r\ncd'
+    screen.uc.mem_write(0x60000, text)
+    for mode, cursor in ((0, 24*256+5), (1, 21*256+2)):
+        screen.call(AX=0x1300+mode, BX=7, CX=len(text), DX=20*256, ES=0x6000, BP=0)
+        screen.call(AX=0x300, BX=0)
+        assert screen.get('DX') == cursor
+    for row, expected in ((20, b'ab'), (21, b'cd')):
+        for column, byte in enumerate(expected):
+            screen.call(AX=0x200, BX=0, DX=row*256+column)
+            screen.call(AX=0x800, BX=0)
+            assert screen.get('AX') == 0x700+byte
+
+
+def test_marked_cell_follows_the_window(cga):
+    """AX=1408h inverts the dots of one recorded position, and back."""
+    screen, last = text_drivers(cga), LAST[cga[0]]
+    screen.call(AX=0x200, BX=0, DX=24*256)
+    before = screen.pixels()
+    screen.call(AX=0x1408, DX=23*256+9)
+    for row in range(last+1):
+        changed = [any(line) for line in screen.row(row)]
+        assert sum(changed) == ({'CGA11': 16, 'CGA16': 12}[cga[0]] if row == last-1 else 0)
+    screen.call(AX=0x1408, DX=23*256+9)
+    assert screen.pixels() == before
+    screen.call(AX=0x1408, DX=3*256)  # above the window
+    assert screen.pixels() == before
+
+
+def test_cursor_size_option_returns_to_its_caller(cga):
+    screen = text_drivers(cga)
+    screen.call(AX=0x100, CX=0x607)
+    screen.call(AX=0x180d, BX=4)
+    screen.call(AX=0x100, CX=0x607)  # ignored now
+    screen.call(AX=0x200, BX=0, DX=0)
+    assert sum(any(line) for line in screen.row(0)) == 4
+    screen.call(AX=0x180d, BX=0x100)
+    screen.call(AX=0x100, CX=0x607)
+    assert sum(any(line) for line in screen.row(0)) == 2
+
+
 def test_hint_line_gives_back_the_screen(cga):
     if cga[0] != 'CGA':
         pytest.skip('Only CGA.COM covers text with the hint line.')
@@ -168,3 +338,14 @@ def test_hint_line_gives_back_the_screen(cga):
     assert screen.pixels() != before
     screen.call(AX=0x1404)
     assert screen.pixels() == before
+
+
+def test_hint_line_repeats_a_character(cga):
+    """The keyboard module clears the rest of the line with AX=1401h."""
+    screen = text_drivers(cga)
+    for byte in b'hint text':
+        screen.call(AX=0x1403, BX=7, DX=byte)
+    assert any(screen.pixels())
+    screen.call(AX=0x1402, BX=7, DX=0)
+    screen.call(AX=0x1401, BX=7, CX=76, DX=32)
+    assert not any(screen.pixels())

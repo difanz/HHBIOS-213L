@@ -74,6 +74,10 @@ $(BUILD)/%.COM: %.ASM $(INCS) | $(BUILD)
 $(addprefix $(BUILD)/,VGA.COM EGA.COM HGA.COM CKBD.COM): $(BUILD)/%.COM: %.ASM $(INCS) $(COMMON_C) tools/build-module.sh $(BUILD_SCRIPTS) $(BUILD)/.cpu-$(CPU) | $(BUILD)
 	JWASM="$(JWASM)" bash tools/build-module.sh "$<" "$@" "$(SRC)" "$(CPU)"
 
+# A CGA machine may be an 8088, so these have no faster variant.
+$(addprefix $(BUILD)/,CGA11.COM CGA16.COM): $(BUILD)/%.COM: %.ASM $(INCS) $(SRC)/video/cga_text.c $(SRC)/video/cga_text.h tools/build-module.sh $(BUILD_SCRIPTS) | $(BUILD)
+	JWASM="$(JWASM)" bash tools/build-module.sh "$<" "$@" "$(SRC)" 8086
+
 $(BUILD)/CKBD.COM: $(SRC)/input/pinyin.c $(SRC)/input/pinyin.h
 
 $(PRINT_READERS): $(SRC)/font/print_font.c $(SRC)/font/print_font.asm $(SRC)/font/bitmap.c $(SRC)/font/bitmap.h $(SRC)/common/font_file.c $(SRC)/common/font_file.h tools/build-print-reader.sh $(BUILD_SCRIPTS) | $(BUILD)

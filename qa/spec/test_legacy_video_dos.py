@@ -20,13 +20,13 @@ pytestmark = pytest.mark.dos
 def cga_build(assembler, source_dir, tmp_path_factory):
     output = tmp_path_factory.mktemp('cga-mode-build')
     env = {key: value for key, value in os.environ.items() if key != 'JWASM'}
-    for name in ('CGA', 'CGA11', 'CGA16'):
+    for name in ('CGA',):
         result = subprocess.run([assembler, '-q', '-0', '-Zm', '-bin',
                                  *asm_includes(source_dir), '-Fo' + str(output / (name + '.COM')),
                                  str(source_dir / 'video' / (name + '.ASM'))],
                                 env=env, capture_output=True)
         assert result.returncode == 0, result.stdout + result.stderr
-    for name in ('EGA', 'HGA'):
+    for name in ('CGA11', 'CGA16', 'EGA', 'HGA'):
         build_mixed(source_dir / 'video' / (name + '.ASM'), output / (name + '.COM'),
                     source_dir, assembler)
     subprocess.run(['bash', 'tools/build-watcom-com.sh', 'qa/harness/cgamode.c',

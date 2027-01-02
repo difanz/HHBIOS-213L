@@ -6,7 +6,7 @@ from collections import Counter
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_WRITE
 
-from qa.spec.build import asm_includes
+from qa.spec.build import asm_includes, build_mixed
 from qa.spec.legacy_screen import ascii_glyph, hanzi_glyph
 from qa.spec.test_legacy_video_irq import LegacyVideo
 
@@ -22,10 +22,17 @@ def build_cga(name, directory, source_dir, assembler, extra=()):
     symbols = ['INT_10', 'D_INT10', 'D_INT16', 'IN_INT10', *extra]
     marker = b'CGA-SCREEN-SYMBOLS'
     table = b'DB "'+marker+b'"\r\n'+b''.join(b'DW OFFSET '+s.encode()+b'\r\n' for s in symbols)
+    # Data of the C part is named with a leading underscore.
+    table = b''.join(b'EXTRN SYSCALL '+s.encode()+b':BYTE\r\n' for s in symbols
+                     if s[0] == '_' and s.encode() not in source)+table
     source, found = re.subn(rb'(?m)^(?=SEG_A\s+ENDS)', lambda match: table, source)
     assert found == 1
     path, output = directory/(name+'.ASM'), directory/(name+'.COM')
     path.write_bytes(source)
+    if name != 'CGA':
+        binary = build_mixed(path, output, source_dir, assembler)
+        at = binary.index(marker)+len(marker)
+        return name, binary, dict(zip(symbols, struct.unpack_from(f'<{len(symbols)}H', binary, at)))
     result = subprocess.run([assembler, '-q', '-0', '-Zm', '-bin', *asm_includes(source_dir),
                              '-Fo'+str(output), str(path)], capture_output=True)
     assert result.returncode == 0, result.stdout+result.stderr
@@ -41,7 +48,7 @@ class CgaScreen(LegacyVideo):
         super().__init__(fixture)
         self.count = Counter()
         self.bios = self.bios_video
-        self.uc.mem_write(0xffa6e, b''.join(ascii_glyph(code)[:8] for code in range(128)))
+        self.uc.mem_write(0xffa6e, bytes(8)+b''.join(ascii_glyph(code)[:8] for code in range(1, 128)))  # 0 is blank
         self.uc.hook_add(UC_HOOK_CODE, lambda *a: self.count.update(['instructions']))
         self.uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, self.access,
                          begin=TEXT, end=TEXT+0x3fff)

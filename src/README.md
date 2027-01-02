@@ -34,7 +34,7 @@
 | Include | Used by | Set by the including file |
 | --- | --- | --- |
 | `common/UMB.INC` | 14 TSRs | `D_UMB`, `D_UMB0`, `D_NCFP`, `D_LEN` |
-| `video/CGATEXT.INC` | CGA11, CGA16 | `CGA_ROWS` and the row geometry |
+| `video/CGATEXT.INC` | CGA11, CGA16 | `CGA_ROWS` |
 | `video/INT10CMD.INC`, `INT10SND.INC`, `INT10TSR.INC` | INT10V, INT10K | `E_VECTOR` |
 | `video/SCROLWIN.INC` | CGA, EGA, HGA, VGA | |
 | `video/SCROLRNG.INC` | EGA, HGA, VGA | `E_ROW` |
@@ -150,10 +150,18 @@ On EGA and VGA each port write is a bus access, and a cell used to take 12.
 HGA and CGA have no color registers. They also write a Hanzi in one color as
 words, and test for inverse and XOR once per glyph instead of once per row.
 
-CGA11 and CGA16 show 10 or 15 of the 25 rows. A cursor outside that window
-moves it, and `S_1BF7` draws each row that comes into view from the recorded
-text, calling `S_CHAR` directly with runs of equal characters. `S_SPDZ` counts
-two bytes to a column in the 320-dot modes; do not double its result.
+CGA11 and CGA16 show 10 or 15 of the 25 rows, and all of their display code is
+C, in `video/cga_text.c`. `CGATEXT.INC` only holds the interrupt entry and the
+installer. `INT_10` pushes the registers in the order of `VideoRegisters`, and
+`CgaService` changes them there. A cursor outside the window moves it. Rows that
+come into view, also by scrolling, are drawn from the recorded text by
+`ShowRow`. Keep these points when editing it:
+
+- Rows, columns and counts are `u16`. With `u8` the compiler widens every
+  operand, which made the module 400 bytes larger.
+- Loops over words of video memory are `#pragma aux` instructions.
+- `build-module.sh` compiles it with `-g=DGROUP`. Without that, the jump table
+  of a `switch` is read from the wrong address.
 
 Policy belongs in C, as in `frame.c`. The row loops that write glyphs stay in
 assembly: `wcc -0` needs two far pointers there and reloads ES twice per scan
